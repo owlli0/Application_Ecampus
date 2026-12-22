@@ -5,7 +5,7 @@ window.APP_CONFIG = {
   // Таймаут сетевых запросов (мс)
   REQUEST_TIMEOUT_MS: 12000,
 
-  // Группа по умолчанию до привязки своей
+  // Группа по умолчанию до авторизации (гостевой режим)
   DEFAULT_GROUP: {
     type: "group",
     id: "ИНС-Б-О-26-2",
@@ -16,7 +16,7 @@ window.APP_CONFIG = {
   CACHE_TTL_TERM_MS: 20 * 60 * 1000,
   CACHE_TTL_SCHEDULE_MS: 15 * 60 * 1000,
 
-  // Справочник адресов корпусов СКФУ (можно дополнять по мере необходимости)
+  // Справочник адресов корпусов СКФУ
   BUILDINGS: {
     "9": {
       address: "просп. Кулакова, 2",
@@ -36,6 +36,23 @@ window.APP_CONFIG = {
     { num: 7, starts: ["18:00", "18:20"] },
     { num: 8, starts: ["19:40", "20:00"] }
   ],
+
+  stripAcademicDegree(rawName) {
+    let s = String(rawName || "").replace(/\s+/g, " ").trim();
+    if (!s) return "";
+
+    const prefixRe = /^(?:(?:к|д)\.(?:[а-яё-]+\.)+|проф\.|доц\.|ст\.?\s*преп\.?|преп\.|асс\.|акад\.|чл\.?-?\s*корр\.?|зав\.?\s*каф\.?)\s*,?\s*/i;
+    while (prefixRe.test(s)) {
+      s = s.replace(prefixRe, "").trim();
+    }
+
+    const suffixRe = /\s*,?\s*(?:(?:к|д)\.(?:[а-яё-]+\.)+|проф\.|доц\.|ст\.?\s*преп\.?|преп\.|асс\.)$/i;
+    while (suffixRe.test(s)) {
+      s = s.replace(suffixRe, "").trim();
+    }
+
+    return s.replace(/^[,.\s-]+|[,.\s-]+$/g, "").trim() || String(rawName || "").trim();
+  },
 
   getPairNumber(startTime, rawPairNum = null) {
     const n = Number(rawPairNum);
@@ -225,12 +242,10 @@ window.APP_CONFIG = {
       const s = String(text || "").trim();
       if (!s) return "";
 
-      // Если указаны обе или несколько подгрупп — считаем пару общей для всей группы
       if (/(?:обе\s+подгрупп|все\s+подгрупп|(?:^|[^\dа-яёa-z])[1-9]\s*(?:,|и|&|-|–|—|\/)\s*[1-9]\s*(?:подгрупп|подгр|подг|п\.?\s*\/?\s*гр?\.?|п\.?\s*г\.|пг(?![а-яёa-z]))|(?:подгрупп(?:а|ы|е|у|ой)?|подгр\.?|подг\.?|п\.?\s*\/\s*гр?\.?|п\.г\.?|п\.\s*г\.|пг\.?)\s*(?:№|#)?\s*[1-9]\s*(?:,|и|&|-|–|—|\/)\s*[1-9])/i.test(s)) {
         return "";
       }
 
-      // 1. Номер перед ключевым словом: «1 п/г», «2 подгруппа», «1-я подгр.», «2п/г»
       const kwAfterRe = /(?:^|[^\dа-яёa-z])([1-9]|1[0-2])\s*(?:[-–—]?\s*(?:я|ая|ей|ой|й|ую))?\s*(?:подгрупп(?:а|ы|е|у|ой)?|подгр\.?|подг\.?|п\.?\s*\/\s*гр?\.?|п\.г\.?|п\.\s*г\.|пг\.?|sub[\s-]?group)(?![а-яёa-z])/gi;
       let match;
       while ((match = kwAfterRe.exec(s)) !== null) {
@@ -241,7 +256,6 @@ window.APP_CONFIG = {
         return match[1];
       }
 
-      // 2. Ключевое слово перед номером: «п/г 1», «подгруппа 2», «подгр. № 1», «subgroup 1»
       const kwBeforeRe = /(?:^|[^а-яёa-z])(?:подгрупп(?:а|ы|е|у|ой)?|подгр\.?|подг\.?|п\.?\s*\/\s*гр?\.?|п\.г\.?|п\.\s*г\.|пг\.?|sub[\s-]?group)\s*(?:№|#|-|–|—|:)?\s*([1-9]|1[0-2])(?![\d:а-яёa-z])/gi;
       while ((match = kwBeforeRe.exec(s)) !== null) {
         const suffix = s.slice(match.index + match[0].length);
@@ -280,7 +294,7 @@ window.APP_CONFIG = {
       if (!raw || typeof raw !== "object") return { type: "group", id: "", name: "", sub: "" };
 
       let type = "group";
-      const targetNum = Number(raw.targetType ?? raw.TargetType);
+      const targetNum = Number(raw.targetType ?? raw.TargetType ?? raw.Type ?? raw.type);
       if (targetNum === 1) type = "teacher";
       else if (targetNum === 3) type = "room";
       else if (targetNum === 2) type = "group";
@@ -438,7 +452,7 @@ window.APP_CONFIG = {
   },
 
   DEFAULT_THEME: {
-    preset: "dark",
+    preset: "system",
     bg: "#070a12",
     card: "#111827",
     accent: "#38bdf8",
@@ -450,6 +464,18 @@ window.APP_CONFIG = {
   },
 
   THEME_PRESETS: {
+    system: {
+      label: "🖥️ Системная"
+    },
+    liquid: {
+      label: "🫧 Жидкое стекло",
+      bg: "#0b1224",
+      card: "#16233f",
+      accent: "#60a5fa",
+      lecture: "#34d399",
+      practice: "#fb923c",
+      text: "#f8fafc"
+    },
     dark: {
       label: "🌙 Тёмная",
       bg: "#070a12",

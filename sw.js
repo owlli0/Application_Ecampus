@@ -1,4 +1,4 @@
-const CACHE_NAME = "ncfu-app-v4";
+const CACHE_NAME = "ncfu-app-v6";
 
 const CORE_ASSETS = [
   "./",

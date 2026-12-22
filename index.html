@@ -31,6 +31,7 @@
         </div>
         <div class="topbar-title-wrap">
           <div class="topbar-title" id="topTitle">Расписание</div>
+          <div id="schedFavBar" class="topbar-fav-bar hidden" aria-label="Избранное"></div>
           <div class="topbar-subtitle">
             <span class="status-dot" id="topStatusDot"></span>
             <span id="topSubtitleText">Готово</span>
@@ -74,7 +75,7 @@
       <div id="homeTodayList" class="day-section-list"></div>
     </section>
 
-    <!-- 2. РАСПИСАНИЕ (вся неделя подряд, без фильтров типов и полосы дней) -->
+    <!-- 2. РАСПИСАНИЕ -->
     <section id="screen-schedule" class="screen active">
       <div id="demoBanner" class="notice-box hidden">
         Показаны демо-данные расписания. Подключите ваш Worker и URL расписания в <strong>config.js</strong> (<code>SCHEDULE_API.enabled = true</code>).
@@ -89,34 +90,30 @@
         <div id="schedSearchDropdown" class="search-dropdown"></div>
       </div>
 
-      <div class="entity-bar">
-        <div class="entity-bar-left">
-          <span class="badge" id="schedEntityBadge">Группа</span>
-          <span class="entity-name" id="schedEntityName">ИНС-Б-О-26-2</span>
+      <div class="sched-header-card">
+        <div class="sched-header-main">
+          <div class="sched-entity-wrap">
+            <div class="entity-name" id="schedEntityName">ИНС-Б-О-26-2</div>
+            <div class="subgroup-switch subgroup-inline" id="schedSubGroupWrap" role="group" aria-label="Выбор подгруппы">
+              <button type="button" class="sg-btn active" data-subgroup="all">Все</button>
+              <button type="button" class="sg-btn" data-subgroup="1">1</button>
+              <button type="button" class="sg-btn" data-subgroup="2">2</button>
+            </div>
+          </div>
+          <div class="sched-inline-actions">
+            <button type="button" class="icon-btn-sm" id="schedFavBtn" title="Добавить в избранное" aria-label="Избранное">☆</button>
+            <button type="button" class="icon-btn-sm" id="schedCalToggle" title="Календарь" aria-label="Календарь">📆</button>
+            <button type="button" class="icon-btn-sm sched-nav-arrow" id="schedPrevWeek" aria-label="Предыдущая неделя">‹</button>
+            <button type="button" class="icon-btn-sm sched-nav-arrow" id="schedNextWeek" aria-label="Следующая неделя">›</button>
+          </div>
         </div>
-        <div class="entity-bar-actions">
-          <button class="icon-btn-sm" id="schedPinBtn" title="Сделать моей группой">⭐</button>
-          <button class="icon-btn-sm" id="schedCalToggle" title="Календарь">📆</button>
+        <div class="sched-header-sub">
+          <div class="week-range-label" id="schedWeekLabel">—</div>
+          <div class="sched-sub-actions">
+            <button type="button" class="sched-mini-btn hidden" id="schedPastToggleBtn">Прошедшие</button>
+            <button type="button" class="sched-mini-btn" id="schedTodayBtn">Сегодня</button>
+          </div>
         </div>
-      </div>
-
-      <div class="week-nav">
-        <button class="btn btn-sm" id="schedPrevWeek" aria-label="Предыдущая неделя">‹</button>
-        <div class="week-nav-center" id="schedWeekLabel">—</div>
-        <button class="btn btn-sm" id="schedNextWeek" aria-label="Следующая неделя">›</button>
-        <button class="btn btn-sm" id="schedTodayBtn">Сегодня</button>
-      </div>
-
-      <div class="calendar-wrap" id="schedCalendarWrap">
-        <div class="cal-head">
-          <button class="btn btn-sm" id="calPrevMonth">‹</button>
-          <span class="cal-month-label" id="calMonthLabel">—</span>
-          <button class="btn btn-sm" id="calNextMonth">›</button>
-        </div>
-        <div class="cal-weekdays">
-          <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
-        </div>
-        <div class="cal-grid" id="calGrid"></div>
       </div>
 
       <div id="schedWeekLessons" class="week-sections"></div>
@@ -190,15 +187,26 @@
       </div>
 
       <div class="card">
+        <div class="setting-row">
+          <span style="color:var(--text-muted);">Моя группа (из eCampus):</span>
+          <strong style="color:var(--text);" id="profMyGroupText">ИНС-Б-О-26-2</strong>
+        </div>
+        <div class="setting-row">
+          <span style="color:var(--text-muted);">Моя подгруппа:</span>
+          <div class="subgroup-switch" id="profSubGroupWrap" role="group" aria-label="Моя подгруппа">
+            <button type="button" class="sg-btn active" data-my-subgroup="all">Все</button>
+            <button type="button" class="sg-btn" data-my-subgroup="1">1 п/г</button>
+            <button type="button" class="sg-btn" data-my-subgroup="2">2 п/г</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="card-header">
           <span class="card-title">Приложение (PWA)</span>
           <span class="badge badge-muted" id="profPwaStatus">Проверка...</span>
         </div>
         <button class="btn btn-primary" id="profInstallBtn">⬇️ Установить приложение</button>
-        <div class="setting-row" style="font-size:0.78rem; color:var(--text-muted);">
-          <span>Моя группа по умолчанию:</span>
-          <strong style="color:var(--text);" id="profMyGroupText">ИНС-Б-О-26-2</strong>
-        </div>
       </div>
 
       <button type="button" class="menu-row-btn" id="profOpenThemeBtn">
@@ -265,6 +273,24 @@
       <button class="nav-item hidden" id="navProfileBtn" data-tab="profile"><span class="ico">👤</span><span>Профиль</span></button>
       <button class="nav-item" id="navAuthBtn" data-tab="auth"><span class="ico">🔐</span><span>Авторизация</span></button>
     </nav>
+  </div>
+
+  <!-- Плавающий календарь поверх расписания -->
+  <div class="cal-popover-overlay" id="schedCalendarModal" aria-hidden="true">
+    <div class="cal-popover-card" role="dialog" aria-modal="true" aria-label="Календарь расписания">
+      <div class="cal-head">
+        <div class="cal-head-nav">
+          <button type="button" class="btn btn-sm" id="calPrevMonth" aria-label="Предыдущий месяц">‹</button>
+          <span class="cal-month-label" id="calMonthLabel">—</span>
+          <button type="button" class="btn btn-sm" id="calNextMonth" aria-label="Следующий месяц">›</button>
+        </div>
+        <button type="button" class="icon-btn-sm cal-close-btn" id="calCloseBtn" aria-label="Закрыть календарь">✕</button>
+      </div>
+      <div class="cal-weekdays">
+        <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+    </div>
   </div>
 
   <!-- Шторка адреса и карт (по нажатию на ⋮) -->

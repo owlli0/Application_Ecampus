@@ -34,6 +34,93 @@ body.compact {
   --gap: 7px;
 }
 
+/* Пресет «Жидкое стекло» (Liquid Glass) */
+body.liquid-glass {
+  --surface-2: rgba(255, 255, 255, 0.08);
+  --surface-3: rgba(255, 255, 255, 0.14);
+  --border: rgba(255, 255, 255, 0.18);
+  background:
+    radial-gradient(circle at 12% 14%, rgba(56, 189, 248, 0.28), transparent 42%),
+    radial-gradient(circle at 86% 22%, rgba(168, 85, 247, 0.24), transparent 44%),
+    radial-gradient(circle at 52% 88%, rgba(34, 197, 94, 0.18), transparent 46%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+body.liquid-glass .app-shell {
+  background: transparent;
+}
+
+body.liquid-glass .topbar,
+body.liquid-glass .bottom-nav {
+  background: color-mix(in srgb, var(--card-bg) 52%, transparent);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+body.liquid-glass .card,
+body.liquid-glass .home-kpi-pill,
+body.liquid-glass .kpi-card,
+body.liquid-glass .sched-header-card,
+body.liquid-glass .search-input-shell,
+body.liquid-glass .search-dropdown,
+body.liquid-glass .subject-card,
+body.liquid-glass .zach-meta-item,
+body.liquid-glass .menu-row-btn,
+body.liquid-glass .cal-popover-card,
+body.liquid-glass .modal-sheet,
+body.liquid-glass .subgroup-switch,
+body.liquid-glass .fav-chip {
+  background: color-mix(in srgb, var(--card-bg) 56%, transparent);
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  border-color: rgba(255, 255, 255, 0.19);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 10px 28px rgba(2, 6, 23, 0.28);
+}
+
+body.liquid-glass .lesson-card {
+  background: color-mix(in srgb, var(--card-bg) 54%, transparent);
+  backdrop-filter: blur(16px) saturate(155%);
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 8px 22px rgba(2, 6, 23, 0.24);
+}
+body.liquid-glass .lesson-card.lec {
+  background: color-mix(in srgb, color-mix(in srgb, var(--card-bg) 60%, var(--lecture)) 56%, transparent);
+  border-color: rgba(var(--lecture-rgb), 0.42);
+}
+body.liquid-glass .lesson-card.prac {
+  background: color-mix(in srgb, color-mix(in srgb, var(--card-bg) 60%, var(--practice)) 56%, transparent);
+  border-color: rgba(var(--practice-rgb), 0.42);
+}
+
+body.liquid-glass .theme-preview-canvas {
+  background:
+    radial-gradient(circle at 14% 16%, rgba(56, 189, 248, 0.28), transparent 48%),
+    radial-gradient(circle at 86% 24%, rgba(168, 85, 247, 0.24), transparent 50%),
+    radial-gradient(circle at 50% 90%, rgba(34, 197, 94, 0.18), transparent 50%),
+    var(--bg);
+}
+
+body.liquid-glass.light-theme {
+  --surface-2: rgba(255, 255, 255, 0.48);
+  --surface-3: rgba(255, 255, 255, 0.68);
+  --border: rgba(255, 255, 255, 0.65);
+}
+body.liquid-glass.light-theme .card,
+body.liquid-glass.light-theme .lesson-card,
+body.liquid-glass.light-theme .sched-header-card,
+body.liquid-glass.light-theme .modal-sheet {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 10px 26px rgba(15, 23, 42, 0.1);
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -82,8 +169,8 @@ button, input, a {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: calc(9px + env(safe-area-inset-top)) 12px 9px;
+  gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
   background: color-mix(in srgb, var(--bg) 84%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -95,6 +182,7 @@ button, input, a {
   align-items: center;
   gap: 9px;
   min-width: 0;
+  flex: 1;
 }
 
 .brand-logo-wrap {
@@ -123,7 +211,13 @@ button, input, a {
   color: var(--accent);
 }
 
-.topbar-title-wrap { min-width: 0; }
+.topbar-title-wrap {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
 
 .topbar-title {
   font-size: 1.02rem;
@@ -134,8 +228,47 @@ button, input, a {
   text-overflow: ellipsis;
 }
 
+.topbar-fav-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 1px 0;
+}
+.topbar-fav-bar::-webkit-scrollbar { display: none; }
+
+.fav-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.71rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.12s;
+}
+.fav-chip:active { transform: scale(0.95); }
+.fav-chip:hover { border-color: var(--accent); color: var(--text); }
+.fav-chip.active {
+  background: rgba(var(--accent-rgb), 0.18);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.fav-chip-star {
+  color: var(--warn);
+  font-size: 0.66rem;
+  line-height: 1;
+}
+
 .topbar-subtitle {
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   color: var(--text-muted);
   display: flex;
   align-items: center;
@@ -171,23 +304,28 @@ button, input, a {
 .icon-btn:hover { border-color: var(--accent); }
 
 .icon-btn-sm {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   display: grid;
   place-items: center;
   cursor: pointer;
-  font-size: 0.92rem;
+  font-size: 0.86rem;
   flex-shrink: 0;
-  transition: transform 0.12s, border-color 0.15s, background 0.15s;
+  transition: transform 0.12s, border-color 0.15s, background 0.15s, color 0.15s;
 }
 .icon-btn-sm:active { transform: scale(0.92); }
 .icon-btn-sm:hover,
 .icon-btn-sm.active {
   border-color: var(--accent);
   background: rgba(var(--accent-rgb), 0.16);
+}
+.icon-btn-sm.is-fav {
+  color: var(--warn);
+  border-color: rgba(250, 204, 21, 0.45);
+  background: rgba(250, 204, 21, 0.12);
 }
 
 /* Баннер установки PWA */
@@ -463,6 +601,13 @@ button, input, a {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
+}
+.day-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .day-head-name {
   font-size: 0.96rem;
@@ -484,8 +629,25 @@ button, input, a {
   font-weight: 600;
   color: var(--text-muted);
 }
+.home-week-link {
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent);
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, transform 0.12s;
+}
+.home-week-link:hover {
+  background: rgba(var(--accent-rgb), 0.2);
+  border-color: var(--accent);
+}
+.home-week-link:active { transform: scale(0.95); }
 
-/* Компактные карточки пар (как на референсе) */
+/* Компактные карточки пар */
 .lesson-card {
   background: var(--card-bg);
   border: 1px solid var(--border);
@@ -736,7 +898,7 @@ body.compact .lesson-title { font-size: 0.86rem; }
   border: 1px solid var(--border);
   border-radius: 13px;
   padding: 0 11px;
-  height: 41px;
+  height: 38px;
   transition: border-color 0.15s;
 }
 .search-input-shell:focus-within { border-color: var(--accent); }
@@ -746,7 +908,7 @@ body.compact .lesson-title { font-size: 0.86rem; }
   border: none;
   background: transparent;
   outline: none;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
 }
 .search-clear {
   background: var(--surface-3);
@@ -763,7 +925,7 @@ body.compact .lesson-title { font-size: 0.86rem; }
 
 .search-dropdown {
   position: absolute;
-  top: 46px;
+  top: 43px;
   left: 0;
   right: 0;
   z-index: 40;
@@ -792,64 +954,183 @@ body.compact .lesson-title { font-size: 0.86rem; }
 .search-item-name { font-size: 0.86rem; font-weight: 700; }
 .search-item-sub { font-size: 0.71rem; color: var(--text-muted); }
 
-/* Плашка выбранной сущности с календарём */
-.entity-bar {
+/* Единая компактная карточка расписания */
+.sched-header-card {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   padding: 8px 10px;
   border-radius: 13px;
   background: var(--card-bg);
   border: 1px solid var(--border);
 }
-.entity-bar-left {
+.sched-header-main {
   display: flex;
   align-items: center;
-  gap: 7px;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.sched-entity-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   flex: 1;
 }
 .entity-name {
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.sched-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.sched-nav-arrow {
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sched-header-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.week-range-label {
+  font-size: 0.77rem;
+  font-weight: 700;
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.entity-bar-actions {
+.sched-sub-actions {
   display: flex;
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
 }
-
-.week-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.week-nav-center {
-  flex: 1;
-  text-align: center;
-  font-size: 0.82rem;
+.sched-mini-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 0.71rem;
   font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.sched-mini-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.sched-mini-btn.active {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent);
 }
 
-/* Выпадающий календарь */
-.calendar-wrap {
-  display: none;
+/* Переключатель подгруппы */
+.subgroup-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.subgroup-inline .sg-btn {
+  padding: 3px 6px;
+  font-size: 0.69rem;
+  border-radius: 6px;
+}
+.sg-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+.sg-btn:hover { color: var(--text); }
+.sg-btn.active {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+/* Плавающий календарь (поповер поверх списка пар) */
+.cal-popover-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: calc(70px + env(safe-area-inset-top)) 14px 20px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s ease, visibility 0.18s ease;
+}
+.cal-popover-overlay.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+.cal-popover-card {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
   flex-direction: column;
   gap: 8px;
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 11px;
+  padding: 12px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  transform: translateY(-8px) scale(0.97);
+  transition: transform 0.2s ease;
 }
-.calendar-wrap.open { display: flex; }
-.cal-head { display: flex; justify-content: space-between; align-items: center; }
-.cal-month-label { font-size: 0.88rem; font-weight: 800; text-transform: capitalize; }
+.cal-popover-overlay.open .cal-popover-card {
+  transform: translateY(0) scale(1);
+}
+.cal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.cal-head-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1;
+}
+.cal-month-label { font-size: 0.88rem; font-weight: 800; text-transform: capitalize; text-align: center; }
+.cal-close-btn { font-size: 0.78rem; font-weight: 700; }
 .cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); }
 .cal-weekdays span {
   text-align: center;
@@ -859,7 +1140,7 @@ body.compact .lesson-title { font-size: 0.86rem; }
   padding-bottom: 4px;
 }
 .cal-cell {
-  height: 38px;
+  height: 36px;
   border: none;
   background: transparent;
   display: flex;

@@ -11,6 +11,18 @@ window.AppAPI = (() => {
       .replace(/[\s\-–—_./\\,()[\]"']+/g, "");
   }
 
+  function normalizeGroupQuery(raw) {
+    if (!raw) return raw;
+    const s = String(raw).trim();
+    if (s.includes("-")) return s.toUpperCase().replace(/\s+/g, "");
+    const clean = s.replace(/[\s_]+/g, "");
+    const m1 = clean.match(/^([а-яёa-z]{2,8}?)(б|м|с|а)(оз|зо|о|з)(\d{2})(\d*)$/i);
+    if (m1) return `${m1[1].toUpperCase()}-${m1[2].toLowerCase()}-${m1[3].toLowerCase()}-${m1[4]}${m1[5] ? "-" + m1[5] : ""}`;
+    const m2 = clean.match(/^([а-яёa-z]{2,8}?)(\d{2})(\d+)$/i);
+    if (m2) return `${m2[1].toUpperCase()}-${m2[2]}-${m2[3]}`;
+    return s;
+  }
+
   function toIsoDate(d) {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -92,7 +104,7 @@ window.AppAPI = (() => {
     try {
       localStorage.setItem(`ncfu_cache_${key}`, JSON.stringify({ ts: Date.now(), data }));
     } catch {
-      // Если localStorage переполнен — игнорируем
+      // ignore
     }
   }
 
@@ -251,117 +263,69 @@ window.AppAPI = (() => {
     return out;
   }
 
-  function extractBalancedObject(src, startIdx) {
-    let depth = 0;
-    let inString = false;
-    let stringChar = "";
-    let escaped = false;
-
-    for (let i = startIdx; i < src.length; i++) {
-      const ch = src[i];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (ch === "\\") escaped = true;
-        else if (ch === stringChar) inString = false;
-        continue;
-      }
-      if (ch === '"' || ch === "'") {
-        inString = true;
-        stringChar = ch;
-      } else if (ch === "{") depth++;
-      else if (ch === "}") {
-        depth--;
-        if (depth === 0) return src.slice(startIdx, i + 1);
-      }
-    }
-    return null;
-  }
-
-  function extractViewModelFromHtml(html) {
-    const marker = /var\s+viewModel\s*=\s*/i.exec(html);
-    if (!marker) return null;
-    const braceIdx = html.indexOf("{", marker.index + marker[0].length);
-    if (braceIdx === -1) return null;
-    const rawObj = extractBalancedObject(html, braceIdx);
-    if (!rawObj) return null;
-    const normalized = rawObj.replace(/JSON\.parse\(("(?:\\.|[^"\\])*")\)/g, (_, strLit) => {
-      try {
-        return JSON.stringify(JSON.parse(strLit));
-      } catch {
-        return strLit;
-      }
-    });
-    try {
-      return JSON.parse(normalized);
-    } catch {
-      return null;
-    }
-  }
-
   function parseSearchHtml(html) {
     const results = [];
     const seen = new Set();
 
     const pushItem = (item) => {
       if (!item || !item.name || !item.id) return;
-      const key = `${item.type}_${item.id}_${normalizeSearchText(item.name)}`;
+      const key = `${item.type}_${item.id}`;
       if (seen.has(key)) return;
       seen.add(key);
       results.push(item);
       saveResolvedEntityId(item.type, item.name, item.id);
     };
 
-    // 1. Попытка разобрать встроенный var viewModel
-    const vm = extractViewModelFromHtml(html);
-    if (vm && typeof vm === "object") {
-      const scanNode = (node, hintType = "") => {
-        if (!node) return;
-        if (Array.isArray(node)) {
-          node.forEach((child) => scanNode(child, hintType));
-          return;
-        }
-        if (typeof node === "object") {
-          const maybeName = node.Name || node.name || node.Title || node.title || node.FullName || node.Text;
-          const maybeId = node.Id ?? node.id ?? node.TargetId ?? node.targetId ?? node.Code ?? node.code;
-          if (maybeName && maybeId !== undefined && !Array.isArray(node.Lessons)) {
-            const norm = cfg.SCHEDULE_API.normalizeSearchItem({ ...node, type: node.type || node.Type || hintType });
-            if (norm.name && norm.id && (hintType || node.Type || node.targetType || node.TargetType || node.Url || node.url)) {
-              pushItem(norm);
-            }
-          }
-          Object.entries(node).forEach(([k, v]) => {
-            if (!v || typeof v !== "object") return;
-            const kl = k.toLowerCase();
-            let nextHint = hintType;
-            if (kl.includes("group")) nextHint = "group";
-            else if (kl.includes("teach") || kl.includes("person") || kl.includes("lector")) nextHint = "teacher";
-            else if (kl.includes("aud") || kl.includes("room")) nextHint = "room";
-            scanNode(v, nextHint);
+    // 1. Точное совпадение (редирект на страницу сущности, где в HTML встроен "Model": {...})
+    const modelMatch = html.match(/"Model"\s*:\s*(\{[^}]+\})/);
+    if (modelMatch && modelMatch[1]) {
+      try {
+        const modelData = JSON.parse(modelMatch[1]);
+        if (modelData.Id && modelData.Name) {
+          const targetType = Number(modelData.Type ?? modelData.TargetType ?? 2);
+          const type = targetType === 1 ? "teacher" : targetType === 3 ? "room" : "group";
+          pushItem({
+            type,
+            id: String(modelData.Id).trim(),
+            name: String(modelData.Name).trim(),
+            sub: ""
           });
         }
-      };
-      scanNode(vm.Model || vm.model || vm);
+      } catch {
+        // ignore JSON parse error
+      }
     }
 
-    // 2. Попытка разобрать ссылки /schedule/person|teacher|group|aud/...
+    // 2. Список результатов поиска в ссылках <a href="/schedule/...">
     try {
       const doc = new DOMParser().parseFromString(html, "text/html");
       doc.querySelectorAll('a[href*="/schedule/"]').forEach((a) => {
         const href = a.getAttribute("href") || "";
-        const match = href.match(/\/schedule\/(person|teacher|group|aud|auditory|room)\/([^/?#]+)/i);
-        if (!match) return;
-        const kindRaw = match[1].toLowerCase();
-        const type = (kindRaw === "person" || kindRaw === "teacher")
-          ? "teacher"
-          : (kindRaw === "aud" || kindRaw === "auditory" || kindRaw === "room")
-            ? "room"
-            : "group";
-        const id = decodeURIComponent(match[2]).trim();
         const name = (a.textContent || "").replace(/\s+/g, " ").trim();
-        if (!name || !id) return;
+        if (!name || name === "Расписание" || name.toLowerCase().includes("войти") || name.includes("<-") || name.includes("->")) {
+          return;
+        }
+
+        const parts = href.split("?")[0].split("/").filter(Boolean);
+        const typeIndex = parts.indexOf("schedule");
+        if (typeIndex === -1 || typeIndex + 2 >= parts.length) return;
+
+        const typeStr = parts[typeIndex + 1].toLowerCase();
+        const idNum = parseInt(parts[typeIndex + 2], 10);
+        if (!idNum) return;
+
+        let type = "group";
+        if (typeStr.includes("person") || typeStr.includes("teacher")) type = "teacher";
+        else if (typeStr.includes("aud") || typeStr.includes("room")) type = "room";
+
         const subEl = a.parentElement?.querySelector("small, .sub, .muted, .desc");
         const sub = subEl ? subEl.textContent.replace(/\s+/g, " ").trim() : "";
-        pushItem({ type, id, name, sub: sub !== name ? sub : "" });
+        pushItem({
+          type,
+          id: String(idNum),
+          name,
+          sub: sub !== name ? sub : ""
+        });
       });
     } catch {
       // ignore DOMParser errors
@@ -450,19 +414,25 @@ window.AppAPI = (() => {
       const filterItems = (items) => items.filter((item) => {
         if (!item.name) return false;
         if (type !== "all" && item.type !== type) return false;
-        if (!normQ) return true;
-        return normalizeSearchText(item.name).includes(normQ) || normalizeSearchText(item.sub).includes(normQ);
+        return true;
       });
 
-      let list = await executeSingleSearch(rawQ);
+      const normalizedGroupQ = normalizeGroupQuery(rawQ);
+      let list = await executeSingleSearch(normalizedGroupQ);
       let filtered = filterItems(list);
 
-      // Если пользователь ввёл название группы без дефисов (напр. "инсбо262") — пробуем префикс из букв
+      if (!filtered.length && normalizedGroupQ !== rawQ) {
+        list = await executeSingleSearch(rawQ);
+        filtered = filterItems(list);
+      }
+
       if (!filtered.length && !rawQ.includes("-") && /^[а-яёa-z]{2,}\d/i.test(rawQ)) {
         const prefixMatch = rawQ.match(/^([а-яёa-z]{2,4})/i);
         if (prefixMatch && prefixMatch[1].toLowerCase() !== rawQ.toLowerCase()) {
           list = await executeSingleSearch(prefixMatch[1]);
-          filtered = filterItems(list);
+          filtered = filterItems(list).filter((item) =>
+            normalizeSearchText(item.name).includes(normQ) || normalizeSearchText(item.sub).includes(normQ)
+          );
         }
       }
 
@@ -541,7 +511,7 @@ window.AppAPI = (() => {
         return { ...entity, id: exact.id };
       }
     } catch {
-      // Если поиск не сработал — попробуем отправить исходный объект
+      // ignore
     }
     return entity;
   }
