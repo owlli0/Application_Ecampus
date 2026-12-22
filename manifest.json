@@ -1,0 +1,71 @@
+{
+  "id": "./index.html",
+  "name": "СКФУ — Расписание и eCampus",
+  "short_name": "СКФУ",
+  "description": "Расписание групп, преподавателей и аудиторий, журнал успеваемости и зачётная книжка СКФУ.",
+  "lang": "ru",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "theme_color": "#070a12",
+  "background_color": "#070a12",
+  "categories": ["education", "utilities"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "screenshots/mobile-1.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Главная и расписание на сегодня"
+    },
+    {
+      "src": "screenshots/desktop-1.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Расписание и журнал успеваемости"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Расписание",
+      "short_name": "Пары",
+      "url": "./index.html#schedule",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Предметы",
+      "short_name": "Предметы",
+      "url": "./index.html#subjects",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Зачётная книжка",
+      "short_name": "Зачётка",
+      "url": "./index.html#zachetka",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

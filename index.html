@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>СКФУ — Расписание и eCampus</title>
+
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#070a12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="СКФУ">
+
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="guest-mode">
+  <div class="app-shell">
+    <!-- Верхний бар -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-logo-wrap">
+          <img src="icons/logo-header.png" alt="СКФУ" onerror="this.style.display='none'; this.nextElementSibling.style.display='grid';">
+          <span class="brand-logo-fallback">С</span>
+        </div>
+        <div class="topbar-title-wrap">
+          <div class="topbar-title" id="topTitle">Расписание</div>
+          <div class="topbar-subtitle">
+            <span class="status-dot" id="topStatusDot"></span>
+            <span id="topSubtitleText">Готово</span>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="topRefreshBtn" title="Обновить">🔄</button>
+      </div>
+    </header>
+
+    <!-- Баннер установки PWA -->
+    <div class="install-banner" id="installBanner">
+      <div class="install-banner-text">
+        <strong>Установить приложение СКФУ</strong>
+        Быстрый запуск и работа без браузерной панели
+      </div>
+      <button class="btn btn-primary btn-sm" id="installBannerBtn">Скачать</button>
+      <button class="btn btn-sm" id="installBannerClose" style="padding:5px 8px;">✕</button>
+    </div>
+
+    <!-- 1. ГЛАВНАЯ (только после авторизации) -->
+    <section id="screen-home" class="screen screen-home">
+      <div class="home-kpi-bar">
+        <div class="home-kpi-pill lec-accent">
+          <div class="home-kpi-top">
+            <span class="home-kpi-label">Посещаемость</span>
+            <span class="home-kpi-value" id="homeAttValue">—</span>
+          </div>
+          <span class="home-kpi-sub" id="homeAttSub">По текущему семестру</span>
+        </div>
+        <div class="home-kpi-pill prac-accent">
+          <div class="home-kpi-top">
+            <span class="home-kpi-label">Пропуски</span>
+            <span class="home-kpi-value" id="homeMissValue">—</span>
+          </div>
+          <span class="home-kpi-sub" id="homeMissSub">Неуваж. / Уваж.</span>
+        </div>
+      </div>
+
+      <div id="homeTodayList" class="day-section-list"></div>
+    </section>
+
+    <!-- 2. РАСПИСАНИЕ (вся неделя подряд, без фильтров типов и полосы дней) -->
+    <section id="screen-schedule" class="screen active">
+      <div id="demoBanner" class="notice-box hidden">
+        Показаны демо-данные расписания. Подключите ваш Worker и URL расписания в <strong>config.js</strong> (<code>SCHEDULE_API.enabled = true</code>).
+      </div>
+
+      <div class="search-box-wrap">
+        <div class="search-input-shell">
+          <span style="opacity:0.7;">🔍</span>
+          <input type="text" id="schedSearchInput" class="search-input" placeholder="Группа, преподаватель или аудитория..." autocomplete="off">
+          <button type="button" id="schedSearchClear" class="search-clear">✕</button>
+        </div>
+        <div id="schedSearchDropdown" class="search-dropdown"></div>
+      </div>
+
+      <div class="entity-bar">
+        <div class="entity-bar-left">
+          <span class="badge" id="schedEntityBadge">Группа</span>
+          <span class="entity-name" id="schedEntityName">ИНС-Б-О-26-2</span>
+        </div>
+        <div class="entity-bar-actions">
+          <button class="icon-btn-sm" id="schedPinBtn" title="Сделать моей группой">⭐</button>
+          <button class="icon-btn-sm" id="schedCalToggle" title="Календарь">📆</button>
+        </div>
+      </div>
+
+      <div class="week-nav">
+        <button class="btn btn-sm" id="schedPrevWeek" aria-label="Предыдущая неделя">‹</button>
+        <div class="week-nav-center" id="schedWeekLabel">—</div>
+        <button class="btn btn-sm" id="schedNextWeek" aria-label="Следующая неделя">›</button>
+        <button class="btn btn-sm" id="schedTodayBtn">Сегодня</button>
+      </div>
+
+      <div class="calendar-wrap" id="schedCalendarWrap">
+        <div class="cal-head">
+          <button class="btn btn-sm" id="calPrevMonth">‹</button>
+          <span class="cal-month-label" id="calMonthLabel">—</span>
+          <button class="btn btn-sm" id="calNextMonth">›</button>
+        </div>
+        <div class="cal-weekdays">
+          <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
+
+      <div id="schedWeekLessons" class="week-sections"></div>
+    </section>
+
+    <!-- 3. ПРЕДМЕТЫ / ЖУРНАЛ (после авторизации) -->
+    <section id="screen-subjects" class="screen">
+      <div class="chips-scroll" id="subjTermsScroller"></div>
+
+      <div class="kpi-grid-4">
+        <div class="kpi-card lec-top">
+          <span class="kpi-label">Посещаемость</span>
+          <span class="kpi-value" id="subjKpiAtt" style="font-size:1.18rem;">—</span>
+          <span class="kpi-sub" id="subjKpiAttSub">—</span>
+        </div>
+        <div class="kpi-card prac-top">
+          <span class="kpi-label">Пропуски</span>
+          <span class="kpi-value" id="subjKpiMiss" style="font-size:1.18rem;">—</span>
+          <span class="kpi-sub" id="subjKpiMissSub">—</span>
+        </div>
+        <div class="kpi-card accent-top">
+          <span class="kpi-label">Оценки</span>
+          <span class="kpi-value" id="subjKpiGrades" style="font-size:1.18rem;">—</span>
+          <span class="kpi-sub" id="subjKpiGradesSub">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Баллы</span>
+          <span class="kpi-value" id="subjKpiScore" style="font-size:1.18rem;">—</span>
+          <span class="kpi-sub" id="subjKpiScoreSub">—</span>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+        <div class="chips-scroll" style="flex:1;">
+          <button class="chip active" data-subj-filter="all">Все</button>
+          <button class="chip" data-subj-filter="lec">🟢 Лекции</button>
+          <button class="chip" data-subj-filter="prac">🟠 Практики</button>
+          <button class="chip" data-subj-filter="marked">⭐ Оценки / н</button>
+        </div>
+        <button class="btn btn-sm" id="subjExpandAllBtn">Развернуть все</button>
+      </div>
+
+      <div id="subjNotice"></div>
+      <div id="subjList" style="display:flex; flex-direction:column; gap:10px;"></div>
+    </section>
+
+    <!-- 4. ЗАЧЁТНАЯ КНИЖКА (после авторизации) -->
+    <section id="screen-zachetka" class="screen">
+      <div class="chips-scroll" id="zachFilters"></div>
+      <div class="zach-meta-grid" id="zachMetaGrid"></div>
+      <div id="zachContent" style="display:flex; flex-direction:column; gap:12px;"></div>
+    </section>
+
+    <!-- 5. ПРОФИЛЬ (после авторизации) -->
+    <section id="screen-profile" class="screen">
+      <div class="card">
+        <div class="profile-hero">
+          <div class="avatar-wrap">
+            <img id="profAvatarImg" src="icons/avatar-default.png" alt="Аватар">
+            <span id="profAvatarFallback" style="display:none;">СК</span>
+          </div>
+          <div style="min-width:0;">
+            <div style="font-size:1.02rem; font-weight:800;" id="profName">Студент СКФУ</div>
+            <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;" id="profSpec">eCampus СКФУ</div>
+            <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
+              <span class="badge" id="profGroupBadge">ИНС-Б-О-26-2</span>
+              <span class="badge badge-lec">Сессия активна</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Приложение (PWA)</span>
+          <span class="badge badge-muted" id="profPwaStatus">Проверка...</span>
+        </div>
+        <button class="btn btn-primary" id="profInstallBtn">⬇️ Установить приложение</button>
+        <div class="setting-row" style="font-size:0.78rem; color:var(--text-muted);">
+          <span>Моя группа по умолчанию:</span>
+          <strong style="color:var(--text);" id="profMyGroupText">ИНС-Б-О-26-2</strong>
+        </div>
+      </div>
+
+      <button type="button" class="menu-row-btn" id="profOpenThemeBtn">
+        <div class="menu-row-left">
+          <span class="menu-row-ico">🎨</span>
+          <div>
+            <div class="menu-row-title">Оформление</div>
+            <div class="menu-row-sub">Темы, цвета, скругление, плотность и предпросмотр</div>
+          </div>
+        </div>
+        <span class="menu-row-arrow">›</span>
+      </button>
+
+      <div class="card">
+        <button class="btn" id="profClearCacheBtn">🧹 Очистить кэш</button>
+        <button class="btn btn-danger" id="profLogoutBtn">Выйти из аккаунта</button>
+      </div>
+    </section>
+
+    <!-- 6. АВТОРИЗАЦИЯ (только для гостя) -->
+    <section id="screen-auth" class="screen">
+      <div class="card auth-card">
+        <div>
+          <div class="card-title" style="font-size:1.15rem;">🔐 Вход в eCampus СКФУ</div>
+          <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
+            После входа сессия сохранится и откроются вкладки: Главная, Предметы, Зачётка и Профиль. Логин вводите без <strong>@ncfu.ru</strong>.
+          </div>
+        </div>
+
+        <div class="auth-error" id="loginErrorBox"></div>
+
+        <form id="loginForm" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="form-field">
+            <label for="loginUsername">Логин</label>
+            <input type="text" id="loginUsername" class="form-input" placeholder="Например: iivanov" required autocomplete="username">
+          </div>
+
+          <div class="form-field">
+            <label for="loginPassword">Пароль</label>
+            <input type="password" id="loginPassword" class="form-input" placeholder="••••••••" required autocomplete="current-password">
+          </div>
+
+          <div class="form-field">
+            <label for="loginCaptchaInput">Ответ с картинки</label>
+            <div class="captcha-row">
+              <div class="captcha-box" title="Нажмите для обновления">
+                <img id="loginCaptchaImg" src="" alt="Капча">
+              </div>
+              <input type="text" id="loginCaptchaInput" class="form-input" style="flex:1;" placeholder="Ответ" required autocomplete="off" inputmode="numeric">
+            </div>
+          </div>
+
+          <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="padding:13px;">Войти в аккаунт</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- НИЖНЯЯ ПАНЕЛЬ -->
+    <nav class="bottom-nav" id="bottomNav">
+      <button class="nav-item hidden" id="navHomeBtn" data-tab="home"><span class="ico">🏠</span><span>Главная</span></button>
+      <button class="nav-item active" id="navScheduleBtn" data-tab="schedule"><span class="ico">📅</span><span>Расписание</span></button>
+      <button class="nav-item hidden" id="navSubjectsBtn" data-tab="subjects"><span class="ico">📚</span><span>Предметы</span></button>
+      <button class="nav-item hidden" id="navZachetkaBtn" data-tab="zachetka"><span class="ico">📘</span><span>Зачётка</span></button>
+      <button class="nav-item hidden" id="navProfileBtn" data-tab="profile"><span class="ico">👤</span><span>Профиль</span></button>
+      <button class="nav-item" id="navAuthBtn" data-tab="auth"><span class="ico">🔐</span><span>Авторизация</span></button>
+    </nav>
+  </div>
+
+  <!-- Шторка адреса и карт (по нажатию на ⋮) -->
+  <div class="modal-overlay sheet-bottom" id="locationSheetModal">
+    <div class="modal-sheet location-sheet">
+      <div class="loc-sheet-head">
+        <div class="loc-sheet-title" id="locSheetTitle">📍 Корпус 9, Ауд. 1A</div>
+        <div class="loc-sheet-address" id="locSheetAddress">просп. Кулакова, 2 • ИПИнж, ФМКН, Нефтегаз</div>
+      </div>
+
+      <div class="loc-sheet-divider"></div>
+
+      <a class="map-action-btn map-btn-2gis" id="locSheet2Gis" href="#" target="_blank" rel="noopener">
+        <span class="map-dot dot-2gis"></span>
+        <span>Открыть в 2ГИС</span>
+      </a>
+      <a class="map-action-btn map-btn-gmaps" id="locSheetGmaps" href="#" target="_blank" rel="noopener">
+        <span class="map-dot dot-gmaps"></span>
+        <span>Открыть в Google Картах</span>
+      </a>
+
+      <button type="button" class="loc-cancel-btn" id="locSheetClose">Отмена</button>
+    </div>
+  </div>
+
+  <!-- Окно настройки оформления с живым предпросмотром -->
+  <div class="modal-overlay sheet-bottom" id="themeModal">
+    <div class="modal-sheet theme-modal-sheet">
+      <div class="card-header">
+        <span class="card-title" style="font-size:1.05rem;">🎨 Оформление</span>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm" id="profResetThemeBtn">Сбросить</button>
+          <button type="button" class="btn btn-sm" id="themeModalClose" style="padding:6px 10px;">✕</button>
+        </div>
+      </div>
+
+      <!-- Живой предпросмотр -->
+      <div class="theme-preview-box">
+        <div class="theme-preview-label">Предпросмотр</div>
+        <div class="theme-preview-canvas">
+          <div class="day-head" style="margin-bottom:4px;">
+            <div class="day-head-left">
+              <span class="day-head-name" style="font-size:0.86rem;">Вторник</span>
+              <span class="today-pill">СЕГОДНЯ</span>
+            </div>
+            <span class="day-head-date">22 декабря</span>
+          </div>
+
+          <div class="lesson-card lec preview-card">
+            <div class="lesson-top-row">
+              <div class="lesson-pair-meta">
+                <span class="lesson-pair-num">2 пара</span>
+                <span class="lesson-time-range">09:40 - 11:10</span>
+              </div>
+              <span class="lesson-more-btn preview-dots">⋮</span>
+            </div>
+            <div class="lesson-title">Основы российской государственности</div>
+            <div class="lesson-tags-row">
+              <span class="badge badge-lec badge-caps">Лекция</span>
+              <span class="room-chip">📍 Корпус 9, Ауд. 1A ↗</span>
+            </div>
+          </div>
+
+          <div class="break-divider">Перерыв 10 мин</div>
+
+          <div class="lesson-card prac preview-card">
+            <div class="lesson-top-row">
+              <div class="lesson-pair-meta">
+                <span class="lesson-pair-num">3 пара</span>
+                <span class="lesson-time-range">11:20 - 12:50</span>
+              </div>
+              <span class="lesson-more-btn preview-dots">⋮</span>
+            </div>
+            <div class="lesson-title">Информационные технологии</div>
+            <div class="lesson-tags-row">
+              <span class="badge badge-prac badge-caps">Практика</span>
+              <span class="room-chip">📍 Корпус 9, Ауд. 510 ↗</span>
+            </div>
+          </div>
+
+          <div class="theme-preview-actions">
+            <span class="chip active" style="padding:4px 10px; font-size:0.7rem;">Активная вкладка</span>
+            <span class="badge">Акцент</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="presets-grid" id="profThemePresets"></div>
+
+      <div class="color-grid">
+        <label class="color-row"><span>Фон</span><input type="color" id="pickBg"></label>
+        <label class="color-row"><span>Карточки</span><input type="color" id="pickCard"></label>
+        <label class="color-row"><span>Акцент</span><input type="color" id="pickAccent"></label>
+        <label class="color-row"><span>Текст</span><input type="color" id="pickText"></label>
+        <label class="color-row"><span>Лекции</span><input type="color" id="pickLec"></label>
+        <label class="color-row"><span>Практики</span><input type="color" id="pickPrac"></label>
+      </div>
+
+      <div class="setting-row">
+        <span>Скругление</span>
+        <div style="display:flex; gap:5px;">
+          <button type="button" class="chip" data-radius="8">Остро</button>
+          <button type="button" class="chip" data-radius="16">Средне</button>
+          <button type="button" class="chip" data-radius="22">Мягко</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <span>Плотность</span>
+        <div style="display:flex; gap:5px;">
+          <button type="button" class="chip" data-density="normal">Обычная</button>
+          <button type="button" class="chip" data-density="compact">Компактная</button>
+        </div>
+      </div>
+
+      <button type="button" class="btn btn-primary" id="themeModalDone" style="padding:11px;">Готово</button>
+    </div>
+  </div>
+
+  <!-- Модалка инструкции для iPhone / Safari -->
+  <div class="modal-overlay" id="iosInstallModal">
+    <div class="modal-sheet">
+      <div class="card-title">📲 Установка на iPhone / iPad</div>
+      <div style="font-size:0.84rem; color:var(--text-muted); line-height:1.5;">
+        1. Нажмите кнопку <strong>«Поделиться»</strong> (квадрат со стрелкой вверх) внизу Safari.<br>
+        2. Выберите <strong>«На экран “Домой”»</strong>.<br>
+        3. Нажмите <strong>«Добавить»</strong> — приложение откроется без адресной строки.
+      </div>
+      <button class="btn btn-primary" id="iosModalClose">Понятно</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toastEl"></div>
+
+  <script src="config.js"></script>
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
