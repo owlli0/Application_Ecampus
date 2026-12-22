@@ -60,29 +60,54 @@ window.AppAPI = (() => {
   function normalizeSubGroupFilter(value) {
     const raw = String(value ?? "all").trim().toLowerCase();
     if (!raw || raw === "all" || raw === "0" || raw === "все") return "all";
-    if (typeof cfg?.SCHEDULE_API?.parseSubGroupValue === "function") {
-      const parsed = cfg.SCHEDULE_API.parseSubGroupValue(raw);
-      if (parsed) return parsed;
+    const digits = raw.replace(/\D/g, "");
+    if (digits && Number(digits) >= 1 && Number(digits) <= 12) {
+      return String(Number(digits));
     }
-    const m = raw.match(/^([1-9]|1[0-2])$/);
-    return m ? m[1] : "all";
+    return "all";
   }
 
-  function filterLessonsBySubGroup(lessons, selectedSubGroup = "all") {
+  function extractSubGroupDigits(val) {
+    const s = String(val ?? "").trim();
+    if (!s) return "";
+    const digits = s.replace(/\D/g, "");
+    return digits ? String(Number(digits)) : "";
+  }
+
+  function filterLessonsBySubGroup(lessons, selectedSubGroup = "all", targetGroupEntity = null) {
     const list = Array.isArray(lessons) ? lessons : [];
     const target = normalizeSubGroupFilter(selectedSubGroup);
     if (target === "all") return list.slice();
+
+    const targetId = targetGroupEntity && targetGroupEntity.id ? String(targetGroupEntity.id).trim() : "";
+    const targetNormName = targetGroupEntity && targetGroupEntity.name ? normalizeSearchText(targetGroupEntity.name) : "";
 
     return list.filter((lesson) => {
       if (!lesson || typeof lesson !== "object") return false;
       let lessonSg = "";
 
-      if (Object.prototype.hasOwnProperty.call(lesson, "subGroup")) {
-        const rawSg = String(lesson.subGroup ?? "").trim();
-        lessonSg = (rawSg && typeof cfg?.SCHEDULE_API?.parseSubGroupValue === "function")
-          ? cfg.SCHEDULE_API.parseSubGroupValue(rawSg)
-          : rawSg;
-      } else if (typeof cfg?.SCHEDULE_API?.parseSubGroupFromText === "function") {
+      // 1. Сначала ищем подгруппу именно у нужной группы внутри groupObjs (как в рабочем проекте)
+      if (Array.isArray(lesson.groupObjs) && lesson.groupObjs.length > 0) {
+        let matchedGrp = null;
+        if (targetId || targetNormName) {
+          matchedGrp = lesson.groupObjs.find((g) =>
+            (targetId && String(g.id || "").trim() === targetId) ||
+            (targetNormName && normalizeSearchText(g.name || "") === targetNormName)
+          );
+        }
+        if (!matchedGrp) matchedGrp = lesson.groupObjs[0];
+        if (matchedGrp && matchedGrp.subGroup) {
+          lessonSg = extractSubGroupDigits(matchedGrp.subGroup);
+        }
+      }
+
+      // 2. Фолбэк на общее поле subGroup у пары
+      if (!lessonSg && lesson.subGroup) {
+        lessonSg = extractSubGroupDigits(lesson.subGroup);
+      }
+
+      // 3. Фолбэк на текст примечания / типа / предмета
+      if (!lessonSg && typeof cfg?.SCHEDULE_API?.parseSubGroupFromText === "function") {
         lessonSg = cfg.SCHEDULE_API.parseSubGroupFromText(lesson.note || "")
           || cfg.SCHEDULE_API.parseSubGroupFromText(lesson.typeName || "")
           || cfg.SCHEDULE_API.parseSubGroupFromText(lesson.subject || "");
@@ -254,7 +279,7 @@ window.AppAPI = (() => {
           room: tpl.room,
           roomId: tpl.room,
           groups: [tpl.group],
-          groupObjs: [{ id: tpl.group, name: tpl.group }],
+          groupObjs: [{ id: tpl.group, name: tpl.group, subGroup: "" }],
           subGroup: "",
           note: ""
         });
@@ -559,7 +584,10 @@ window.AppAPI = (() => {
       .filter((l) => {
         if (!l.date || !/^\d{4}-\d{2}-\d{2}$/.test(l.date)) return false;
         if (parseIsoDate(l.date).getDay() === 0) return false;
-        const key = `${l.date}_${l.startTime}_${l.endTime}_${normalizeSearchText(l.subject)}_${normalizeSearchText(l.room)}_${normalizeSearchText(l.subGroup || "")}`;
+        const grpSgKey = Array.isArray(l.groupObjs)
+          ? l.groupObjs.map((g) => `${g.id || g.name}:${g.subGroup || ""}`).join(",")
+          : "";
+        const key = `${l.date}_${l.startTime}_${l.endTime}_${normalizeSearchText(l.subject)}_${normalizeSearchText(l.room)}_${normalizeSearchText(l.teacher)}_${normalizeSearchText(l.subGroup || "")}_${grpSgKey}`;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;

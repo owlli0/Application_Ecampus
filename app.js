@@ -14,14 +14,14 @@
     pendingAuth: { cookie: "", token: "" },
     deferredInstallPrompt: null,
 
-    // Моя группа и подгруппа
+    // Моя группа и подгруппа (Профиль + Главная)
     myGroup: initialMyGroup,
     mySubGroup: initialMySubGroup,
 
-    // Расписание
+    // Расписание (независимо от подгруппы в Профиле)
     schedEntity: loadJson("ncfu_last_entity", initialMyGroup),
     schedFavorites: loadJson("ncfu_favorites", []),
-    schedSubGroup: normalizeSubGroupChoice(loadJson("ncfu_sched_subgroup", initialMySubGroup)),
+    schedSubGroup: normalizeSubGroupChoice(loadJson("ncfu_sched_subgroup", "all")),
     schedShowPastDays: false,
     schedSelectedDate: new Date(),
     schedCalMonth: new Date(),
@@ -274,15 +274,6 @@
     saveJson("ncfu_my_subgroup", next);
     renderProfileSubGroupControls();
 
-    if (isSameGroup(state.schedEntity, state.myGroup)) {
-      state.schedSubGroup = next;
-      saveJson("ncfu_sched_subgroup", next);
-      renderSubGroupControls();
-      if (state.activeTab === "schedule") {
-        renderScheduleWeekLessons();
-      }
-    }
-
     state.lastLivePhaseKey = computeLivePhaseKey();
     renderHomeTodayLessons();
   }
@@ -293,8 +284,6 @@
     saveJson("ncfu_last_entity", state.schedEntity);
     state.schedSelectedDate = today;
     state.schedCalMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-    state.schedSubGroup = state.mySubGroup;
-    saveJson("ncfu_sched_subgroup", state.schedSubGroup);
     state.schedShowPastDays = false;
     state.schedLessonsMap = {};
     state.schedDaysDots = {};
@@ -647,13 +636,13 @@
   function getFilteredDayLessons(iso) {
     const raw = state.schedLessonsMap[iso] || [];
     if (state.schedEntity.type === "group") {
-      return API.filterLessonsBySubGroup(raw, state.schedSubGroup);
+      return API.filterLessonsBySubGroup(raw, state.schedSubGroup, state.schedEntity);
     }
     return raw;
   }
 
   function getFilteredHomeTodayLessons() {
-    return API.filterLessonsBySubGroup(state.todayLessons || [], state.mySubGroup);
+    return API.filterLessonsBySubGroup(state.todayLessons || [], state.mySubGroup, state.myGroup);
   }
 
   function computeLivePhaseKey() {
@@ -871,12 +860,6 @@
     const nextEntity = { type, name, id: id || name };
     state.schedEntity = nextEntity;
     saveJson("ncfu_last_entity", state.schedEntity);
-
-    if (type === "group") {
-      state.schedSubGroup = isSameGroup(nextEntity, state.myGroup) ? state.mySubGroup : "all";
-      saveJson("ncfu_sched_subgroup", state.schedSubGroup);
-    }
-
     state.schedLessonsMap = {};
     state.schedDaysDots = {};
     addRecentEntity(state.schedEntity);
