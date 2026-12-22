@@ -45,6 +45,41 @@ window.AppAPI = (() => {
     return val;
   }
 
+  function normalizeSubGroupFilter(value) {
+    const raw = String(value ?? "all").trim().toLowerCase();
+    if (!raw || raw === "all" || raw === "0" || raw === "все") return "all";
+    if (typeof cfg?.SCHEDULE_API?.parseSubGroupValue === "function") {
+      const parsed = cfg.SCHEDULE_API.parseSubGroupValue(raw);
+      if (parsed) return parsed;
+    }
+    const m = raw.match(/^([1-9]|1[0-2])$/);
+    return m ? m[1] : "all";
+  }
+
+  function filterLessonsBySubGroup(lessons, selectedSubGroup = "all") {
+    const list = Array.isArray(lessons) ? lessons : [];
+    const target = normalizeSubGroupFilter(selectedSubGroup);
+    if (target === "all") return list.slice();
+
+    return list.filter((lesson) => {
+      if (!lesson || typeof lesson !== "object") return false;
+      let lessonSg = "";
+
+      if (Object.prototype.hasOwnProperty.call(lesson, "subGroup")) {
+        const rawSg = String(lesson.subGroup ?? "").trim();
+        lessonSg = (rawSg && typeof cfg?.SCHEDULE_API?.parseSubGroupValue === "function")
+          ? cfg.SCHEDULE_API.parseSubGroupValue(rawSg)
+          : rawSg;
+      } else if (typeof cfg?.SCHEDULE_API?.parseSubGroupFromText === "function") {
+        lessonSg = cfg.SCHEDULE_API.parseSubGroupFromText(lesson.note || "")
+          || cfg.SCHEDULE_API.parseSubGroupFromText(lesson.typeName || "")
+          || cfg.SCHEDULE_API.parseSubGroupFromText(lesson.subject || "");
+      }
+
+      return !lessonSg || lessonSg === target;
+    });
+  }
+
   function isValidCachePayload(data) {
     if (data === null || data === undefined) return false;
     if (Array.isArray(data)) return true;
@@ -208,6 +243,7 @@ window.AppAPI = (() => {
           roomId: tpl.room,
           groups: [tpl.group],
           groupObjs: [{ id: tpl.group, name: tpl.group }],
+          subGroup: "",
           note: ""
         });
       });
@@ -441,6 +477,56 @@ window.AppAPI = (() => {
     }
   }
 
+  async function resolveGroupEntityByName(groupName) {
+    const rawName = String(groupName || "").trim();
+    const normTarget = normalizeSearchText(rawName);
+    if (!normTarget) return null;
+
+    const normalizedQuery = rawName
+      .replace(/[–—]/g, "-")
+      .replace(/\s*-\s*/g, "-")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const findExact = (items) => {
+      if (!Array.isArray(items)) return null;
+      return items.find((item) =>
+        item &&
+        item.type === "group" &&
+        item.id &&
+        item.name &&
+        normalizeSearchText(item.name) === normTarget
+      ) || null;
+    };
+
+    try {
+      let exact = findExact(await searchScheduleEntities(rawName, "group"));
+
+      if (!exact && normalizedQuery && normalizedQuery !== rawName) {
+        exact = findExact(await searchScheduleEntities(normalizedQuery, "group"));
+      }
+
+      if (!exact) {
+        const prefixMatch = normalizedQuery.match(/^([а-яёa-z]{2,6})/i);
+        if (prefixMatch && normalizeSearchText(prefixMatch[1]) !== normTarget) {
+          exact = findExact(await searchScheduleEntities(prefixMatch[1], "group"));
+        }
+      }
+
+      if (!exact) return null;
+
+      const entity = {
+        type: "group",
+        id: String(exact.id).trim(),
+        name: String(exact.name).trim()
+      };
+      saveResolvedEntityId("group", entity.name, entity.id);
+      return entity;
+    } catch {
+      return null;
+    }
+  }
+
   async function resolveEntityId(entity) {
     if (!entity || /^\d+$/.test(String(entity.id || "").trim())) return entity;
     const cachedId = getResolvedEntityId(entity.type, entity.name || entity.id);
@@ -503,12 +589,16 @@ window.AppAPI = (() => {
       .filter((l) => {
         if (!l.date || !/^\d{4}-\d{2}-\d{2}$/.test(l.date)) return false;
         if (parseIsoDate(l.date).getDay() === 0) return false;
-        const key = `${l.date}_${l.startTime}_${l.endTime}_${normalizeSearchText(l.subject)}_${normalizeSearchText(l.room)}`;
+        const key = `${l.date}_${l.startTime}_${l.endTime}_${normalizeSearchText(l.subject)}_${normalizeSearchText(l.room)}_${normalizeSearchText(l.subGroup || "")}`;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       })
-      .sort((a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`));
+      .sort((a, b) => {
+        const cmp = `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`);
+        if (cmp !== 0) return cmp;
+        return String(a.subGroup || "").localeCompare(String(b.subGroup || ""), "ru", { numeric: true });
+      });
   }
 
   async function fetchWeekSchedule(entity, mondayDate, force = false) {
@@ -625,6 +715,8 @@ window.AppAPI = (() => {
     isWorkerConfigured,
     isScheduleConfigured,
     searchScheduleEntities,
+    resolveGroupEntityByName,
+    filterLessonsBySubGroup,
     fetchWeekSchedule,
     authInit,
     authLogin,

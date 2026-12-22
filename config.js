@@ -221,6 +221,61 @@ window.APP_CONFIG = {
       return "";
     },
 
+    parseSubGroupFromText(text) {
+      const s = String(text || "").trim();
+      if (!s) return "";
+
+      // Если указаны обе или несколько подгрупп — считаем пару общей для всей группы
+      if (/(?:обе\s+подгрупп|все\s+подгрупп|(?:^|[^\dа-яёa-z])[1-9]\s*(?:,|и|&|-|–|—|\/)\s*[1-9]\s*(?:подгрупп|подгр|подг|п\.?\s*\/?\s*гр?\.?|п\.?\s*г\.|пг(?![а-яёa-z]))|(?:подгрупп(?:а|ы|е|у|ой)?|подгр\.?|подг\.?|п\.?\s*\/\s*гр?\.?|п\.г\.?|п\.\s*г\.|пг\.?)\s*(?:№|#)?\s*[1-9]\s*(?:,|и|&|-|–|—|\/)\s*[1-9])/i.test(s)) {
+        return "";
+      }
+
+      // 1. Номер перед ключевым словом: «1 п/г», «2 подгруппа», «1-я подгр.», «2п/г»
+      const kwAfterRe = /(?:^|[^\dа-яёa-z])([1-9]|1[0-2])\s*(?:[-–—]?\s*(?:я|ая|ей|ой|й|ую))?\s*(?:подгрупп(?:а|ы|е|у|ой)?|подгр\.?|подг\.?|п\.?\s*\/\s*гр?\.?|п\.г\.?|п\.\s*г\.|пг\.?|sub[\s-]?group)(?![а-яёa-z])/gi;
+      let match;
+      while ((match = kwAfterRe.exec(s)) !== null) {
+        const prefix = s.slice(Math.max(0, match.index - 12), match.index + 1);
+        if (/(?:корп(?:ус)?\.?|ауд\.?|каб\.?|комн\.?|пара|стр\.?|дом)\s*$/i.test(prefix)) {
+          continue;
+        }
+        return match[1];
+      }
+
+      // 2. Ключевое слово перед номером: «п/г 1», «подгруппа 2», «подгр. № 1», «subgroup 1»
+      const kwBeforeRe = /(?:^|[^а-яёa-z])(?:подгрупп(?:а|ы|е|у|ой)?|подгр\.?|подг\.?|п\.?\s*\/\s*гр?\.?|п\.г\.?|п\.\s*г\.|пг\.?|sub[\s-]?group)\s*(?:№|#|-|–|—|:)?\s*([1-9]|1[0-2])(?![\d:а-яёa-z])/gi;
+      while ((match = kwBeforeRe.exec(s)) !== null) {
+        const suffix = s.slice(match.index + match[0].length);
+        if (/^\s*(?:пар[аыуе]|ауд|корп|каб|комн|мин|час|эт)/i.test(suffix)) {
+          continue;
+        }
+        return match[1];
+      }
+
+      return "";
+    },
+
+    parseSubGroupValue(rawVal) {
+      if (rawVal === undefined || rawVal === null) return "";
+      if (typeof rawVal === "number") {
+        return Number.isInteger(rawVal) && rawVal >= 1 && rawVal <= 12 ? String(rawVal) : "";
+      }
+      if (typeof rawVal === "object") {
+        const numCand = rawVal.Number ?? rawVal.number ?? rawVal.Num ?? rawVal.num;
+        if (numCand !== undefined && numCand !== null && String(numCand).trim() !== "") {
+          return this.parseSubGroupValue(numCand);
+        }
+        const text = this.pickText(rawVal, ["Name", "name", "Title", "title", "Text", "text", "ShortName", "Value", "value"]);
+        return text ? this.parseSubGroupValue(text) : "";
+      }
+      const s = String(rawVal).trim();
+      if (!s || s === "0" || /^(?:нет|общ(?:ая|ий|ее)|вс[ея]|вся\s+группа|all|none)$/i.test(s)) {
+        return "";
+      }
+      const plainNum = s.match(/^([1-9]|1[0-2])(?:\s*[-–—]?\s*(?:я|ая|ей|ой|й))?$/i);
+      if (plainNum) return plainNum[1];
+      return this.parseSubGroupFromText(s);
+    },
+
     normalizeSearchItem(raw) {
       if (!raw || typeof raw !== "object") return { type: "group", id: "", name: "", sub: "" };
 
@@ -282,13 +337,87 @@ window.APP_CONFIG = {
         raw.PairNumber ?? raw.pairNumber ?? raw.LessonNumber ?? raw.lessonNumber ?? raw.Number ?? raw.number ?? raw.Pair ?? raw.pair
       );
 
-      let note = this.pickText(raw.Note ?? raw.note ?? raw.Comment ?? raw.comment ?? raw.Description ?? "");
-      if (!note && raw.SubGroup !== undefined && raw.SubGroup !== null && String(raw.SubGroup).trim() !== "" && String(raw.SubGroup) !== "0") {
-        note = typeof raw.SubGroup === "object" ? this.pickText(raw.SubGroup) : `Подгруппа ${raw.SubGroup}`;
+      const noteCandidates = [raw.Note, raw.note, raw.Comment, raw.comment, raw.Description, raw.description];
+      let note = "";
+      for (const c of noteCandidates) {
+        const txt = this.pickText(c);
+        if (txt) {
+          note = txt;
+          break;
+        }
+      }
+
+      const subGroupCandidates = [
+        raw.SubGroup,
+        raw.subGroup,
+        raw.Subgroup,
+        raw.subgroup,
+        raw.SubGroupName,
+        raw.subGroupName,
+        raw.SubGroupNumber,
+        raw.subGroupNumber,
+        raw.SubgroupNumber,
+        raw.SubGroupNum,
+        raw.subGroupNum
+      ];
+
+      let subGroup = "";
+      let rawSubGroupText = "";
+      for (const cand of subGroupCandidates) {
+        if (cand === undefined || cand === null) continue;
+        const parsed = this.parseSubGroupValue(cand);
+        if (parsed) {
+          subGroup = parsed;
+          rawSubGroupText = typeof cand === "object"
+            ? this.pickText(cand, ["Name", "name", "Title", "title", "Text", "text", "ShortName", "Value", "value"])
+            : String(cand).trim();
+          break;
+        }
+      }
+
+      if (!subGroup) {
+        for (const c of noteCandidates) {
+          const txt = this.pickText(c);
+          if (!txt) continue;
+          const parsed = this.parseSubGroupFromText(txt);
+          if (parsed) {
+            subGroup = parsed;
+            if (!this.parseSubGroupFromText(note)) {
+              note = note ? `${note} • ${txt}` : txt;
+            }
+            break;
+          }
+        }
+      }
+
+      if (!subGroup && typeStr) {
+        subGroup = this.parseSubGroupFromText(typeStr);
+      }
+      if (!subGroup && subject) {
+        subGroup = this.parseSubGroupFromText(subject);
+      }
+      if (!subGroup && groups.length) {
+        for (const gName of groups) {
+          const parsed = this.parseSubGroupFromText(gName);
+          if (parsed) {
+            subGroup = parsed;
+            break;
+          }
+        }
+      }
+
+      const subGroupLabel = subGroup
+        ? ((rawSubGroupText && !/^(?:[1-9]|1[0-2])(?:\s*[-–—]?\s*(?:я|ая|ей|ой|й))?$/i.test(rawSubGroupText))
+            ? rawSubGroupText
+            : `Подгруппа ${subGroup}`)
+        : "";
+
+      if (subGroup && !this.parseSubGroupFromText(note)) {
+        note = note ? `${note} • ${subGroupLabel}` : subGroupLabel;
       }
 
       return {
-        id: String(raw.Id || raw.id || `${dateStr}_${startTime}_${subject}`),
+        id: String(raw.Id || raw.id || `${dateStr}_${startTime}_${subject}${subGroup ? `_sg${subGroup}` : ""}`),
         date: dateStr,
         startTime,
         endTime,
@@ -302,6 +431,7 @@ window.APP_CONFIG = {
         roomId: roomId || roomName,
         groups,
         groupObjs,
+        subGroup,
         note
       };
     }

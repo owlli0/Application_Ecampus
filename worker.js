@@ -7,6 +7,31 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, X-Ecampus-Cookie, X-Requested-With"
 };
 
+const GROUP_KEY_PRIORITY = [
+  "academicgroupname",
+  "academicgroup",
+  "studentgroupname",
+  "studentgroup",
+  "studygroupname",
+  "studygroup",
+  "groupname",
+  "grouptitle",
+  "groupcode",
+  "edugroup",
+  "group"
+];
+
+const SKIP_VM_KEYS = new Set([
+  "lessons",
+  "exams",
+  "zachets",
+  "other",
+  "ovz",
+  "electives"
+]);
+
+const EXCLUDED_HTML_GROUP_ATTR = /(?:sub[\s_-]?group|form-group|btn-group|input-group|list-group|control-group|panel-group|card-group|nav-group|modal-group|radio-group|checkbox-group|toggle-group|button-group|tab-group|menu-group|group-item|group-header|group-title|group-list|group-wrap|group-container|group-box|group-addon)/i;
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -137,6 +162,243 @@ function extractStudentName(html) {
   return userMatch ? userMatch[1].trim() : "Студент СКФУ";
 }
 
+function decodeHtmlEntities(str) {
+  return String(str || "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&laquo;|&raquo;/gi, "")
+    .replace(/\u00a0/g, " ");
+}
+
+function normalizeGroupCandidate(val) {
+  if (val === null || val === undefined) return "";
+  if (typeof val === "object") {
+    const keys = [
+      "GroupName",
+      "groupName",
+      "AcademicGroup",
+      "academicGroup",
+      "Name",
+      "name",
+      "Title",
+      "title",
+      "Text",
+      "text",
+      "ShortName",
+      "shortName",
+      "Code",
+      "code"
+    ];
+    for (const k of keys) {
+      if (typeof val[k] === "string" && val[k].trim()) {
+        return decodeHtmlEntities(val[k]).replace(/\s+/g, " ").trim();
+      }
+    }
+    return "";
+  }
+  if (typeof val !== "string") return "";
+  return decodeHtmlEntities(val).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function isValidGroupName(str, strict = false) {
+  const s = String(str || "").trim();
+  if (!s || s.length < 3 || s.length > 40) return false;
+  if (/[<>{};@]/.test(s)) return false;
+  if (s.split(/\s+/).length > 3) return false;
+  if (!/[а-яёa-z]/i.test(s) || !/\d/.test(s)) return false;
+  if (/(?:курс|семестр|учебн|подгрупп|п\/г|кафедр|факультет|институт|зач[её]т|экзамен|рейтинг|http|www|null|undefined|не\s+указан|очная|заочная|бакалавр|магистр|специалит)/i.test(s)) {
+    return false;
+  }
+  if (strict) {
+    return /^[а-яёa-z0-9.]{1,10}(?:(?:\s*[-–—/]\s*)[а-яёa-z0-9.]{1,10}){1,6}(?:\s*\([а-яёa-z0-9]{1,6}\))?$/i.test(s);
+  }
+  return /^[а-яёa-z0-9][а-яёa-z0-9\s\-–—/.()]{2,39}$/i.test(s);
+}
+
+function extractGroupFromObjectKeys(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return "";
+  const lowerMap = new Map();
+  for (const [k, v] of Object.entries(obj)) {
+    const kl = k.toLowerCase();
+    if (!lowerMap.has(kl)) lowerMap.set(kl, v);
+  }
+  for (const key of GROUP_KEY_PRIORITY) {
+    if (!lowerMap.has(key)) continue;
+    const candidate = normalizeGroupCandidate(lowerMap.get(key));
+    if (isValidGroupName(candidate, false)) return candidate;
+  }
+  return "";
+}
+
+function extractGroupFromViewModel(vm) {
+  if (!vm || typeof vm !== "object") return "";
+
+  const direct = extractGroupFromObjectKeys(vm);
+  if (direct) return direct;
+
+  const priorityContainers = [
+    vm.specialities,
+    vm.Specialities,
+    vm.EducationDetails,
+    vm.educationDetails,
+    vm.student,
+    vm.Student,
+    vm.profile,
+    vm.Profile,
+    vm.user,
+    vm.User,
+    vm.Model,
+    vm.model
+  ];
+
+  for (const container of priorityContainers) {
+    if (!container) continue;
+    if (Array.isArray(container)) {
+      for (const item of container) {
+        const found = extractGroupFromObjectKeys(item);
+        if (found) return found;
+      }
+    } else if (typeof container === "object") {
+      const found = extractGroupFromObjectKeys(container);
+      if (found) return found;
+    }
+  }
+
+  const visited = new WeakSet();
+  const queue = [{ node: vm, depth: 0 }];
+  visited.add(vm);
+
+  while (queue.length > 0) {
+    const { node, depth } = queue.shift();
+    if (!node || typeof node !== "object" || depth > 7) continue;
+
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (item && typeof item === "object" && !visited.has(item)) {
+          visited.add(item);
+          queue.push({ node: item, depth: depth + 1 });
+        }
+      }
+      continue;
+    }
+
+    if (depth > 0) {
+      const found = extractGroupFromObjectKeys(node);
+      if (found) return found;
+    }
+
+    for (const [k, v] of Object.entries(node)) {
+      if (!v || typeof v !== "object") continue;
+      if (SKIP_VM_KEYS.has(k.toLowerCase())) continue;
+      if (!visited.has(v)) {
+        visited.add(v);
+        queue.push({ node: v, depth: depth + 1 });
+      }
+    }
+  }
+
+  return "";
+}
+
+function extractGroupFromHtml(html) {
+  if (!html || typeof html !== "string") return "";
+
+  const cleanedHtml = html
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ");
+
+  // 1. Ссылка на расписание группы (/schedule/group/...)
+  const schedLinkRe = /<a[^>]+href=["'][^"']*\/schedule\/group\/[^"']*["'][^>]*>([^<]{3,60})<\/a>/gi;
+  let m;
+  while ((m = schedLinkRe.exec(cleanedHtml)) !== null) {
+    const candidate = normalizeGroupCandidate(m[1]);
+    if (isValidGroupName(candidate, true)) return candidate;
+  }
+
+  // 2. Пары тегов метка -> значение (<dt>Группа</dt><dd>...</dd>, <th>Академическая группа</th><td>...</td>)
+  const labelTagRe = /<(?:dt|th|td|label|span|div|p|strong|b)[^>]*>([^<]{0,36})<\/(?:dt|th|td|label|span|div|p|strong|b)>\s*(?:<[^>]+>\s*)*([^<]{3,60})/gi;
+  while ((m = labelTagRe.exec(cleanedHtml)) !== null) {
+    const labelText = decodeHtmlEntities(m[1] || "").trim();
+    if (!/(?:^|[\s;"'(])(?:академическая\s+|учебная\s+)?групп[аы]\s*:?$/i.test(labelText)) continue;
+    const candidate = normalizeGroupCandidate(m[2]);
+    if (isValidGroupName(candidate, true)) return candidate;
+  }
+
+  // 3. Встроенные подписи в видимом тексте ("Группа: ИНС-Б-О-26-2", "студент группы ИНС-Б-О-26-2")
+  const visibleText = decodeHtmlEntities(cleanedHtml.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
+  const inlineRe = /(?:^|[\s;,."'(])(?:академическая\s+|учебная\s+)?групп[аы]\s*(?::|—|–|-)?\s*([а-яёa-z0-9.]{1,10}(?:(?:\s*[-–—/]\s*)[а-яёa-z0-9.]{1,10}){1,6}(?:\s*\([а-яёa-z0-9]{1,6}\))?)/gi;
+  while ((m = inlineRe.exec(visibleText)) !== null) {
+    const candidate = normalizeGroupCandidate(m[1]);
+    if (isValidGroupName(candidate, true)) return candidate;
+  }
+
+  // 4. Выбранный option внутри select, относящегося к группе
+  const selectRe = /<select\b([^>]*)>([\s\S]*?)<\/select>/gi;
+  while ((m = selectRe.exec(cleanedHtml)) !== null) {
+    const attrs = m[1] || "";
+    if (!/(?:name|id)=["'][^"']*group[^"']*["']/i.test(attrs) || EXCLUDED_HTML_GROUP_ATTR.test(attrs)) continue;
+    const optMatch = m[2].match(/<option[^>]*\bselected\b[^>]*>([^<]{3,60})<\/option>/i);
+    if (optMatch) {
+      const candidate = normalizeGroupCandidate(optMatch[1]);
+      if (isValidGroupName(candidate, true)) return candidate;
+    }
+  }
+
+  // 5. Атрибуты data-group, data-bind и class/id с group (без служебных классов Bootstrap)
+  const dataAttrRe = /\bdata-(?:student-?|academic-?)?group\s*=\s*["']([^"']{3,60})["']/gi;
+  while ((m = dataAttrRe.exec(cleanedHtml)) !== null) {
+    const candidate = normalizeGroupCandidate(m[1]);
+    if (isValidGroupName(candidate, true)) return candidate;
+  }
+
+  const dataBindRe = /data-bind\s*=\s*["'][^"']*(?:AcademicGroup|GroupName|StudentGroup|StudyGroup|Group\.Name)[^"']*["'][^>]*>([^<]{3,60})</gi;
+  while ((m = dataBindRe.exec(cleanedHtml)) !== null) {
+    const candidate = normalizeGroupCandidate(m[1]);
+    if (isValidGroupName(candidate, true)) return candidate;
+  }
+
+  const groupElRe = /<(?:span|div|p|strong|b|dd|td|a)\b([^>]*)>([^<]{3,60})<\/(?:span|div|p|strong|b|dd|td|a)>/gi;
+  while ((m = groupElRe.exec(cleanedHtml)) !== null) {
+    const attrs = m[1] || "";
+    const classOrId = (attrs.match(/\b(?:class|id)=["']([^"']*)["']/gi) || []).join(" ");
+    if (!classOrId || !/group/i.test(classOrId) || EXCLUDED_HTML_GROUP_ATTR.test(classOrId)) continue;
+    const candidate = normalizeGroupCandidate(m[2]);
+    if (isValidGroupName(candidate, true)) return candidate;
+  }
+
+  return "";
+}
+
+function extractStudentGroup(vm, html) {
+  return extractGroupFromViewModel(vm) || extractGroupFromHtml(html) || "";
+}
+
+async function fetchGroupFallbackFromDetails(cookie, refererPath = "/studies") {
+  if (!cookie) return "";
+  try {
+    const res = await fetch(`${ECAMPUS_BASE}/details`, {
+      headers: {
+        "User-Agent": UA,
+        "Cookie": cookie,
+        "Referer": `${ECAMPUS_BASE}${refererPath}`
+      },
+      redirect: "manual"
+    });
+    if (res.status !== 200) return "";
+    const html = await res.text();
+    if (!html || isLoginPageHtml(html)) return "";
+    const vm = extractViewModelFromHtml(html);
+    return extractStudentGroup(vm ? cleanStrings(vm) : null, html);
+  } catch {
+    return "";
+  }
+}
+
 export default {
   async fetch(request) {
     if (request.method === "OPTIONS") {
@@ -242,10 +504,17 @@ export default {
           return jsonResponse({ ok: false, error: "Требуется повторный вход" }, 401);
         }
 
+        const cleanedVm = cleanStrings(vm);
+        let studentGroup = extractStudentGroup(cleanedVm, html);
+        if (!studentGroup) {
+          studentGroup = await fetchGroupFallbackFromDetails(cookie, "/studies");
+        }
+
         return jsonResponse({
           ok: true,
           studentName: extractStudentName(html),
-          viewModel: cleanStrings(vm)
+          studentGroup,
+          viewModel: cleanedVm
         });
       }
 
@@ -373,12 +642,18 @@ export default {
         }
 
         const vm = extractViewModelFromHtml(html);
-        const rawDetails = vm && Array.isArray(vm.EducationDetails) ? vm.EducationDetails : [];
+        const cleanedVm = vm ? cleanStrings(vm) : null;
+        const rawDetails = cleanedVm && Array.isArray(cleanedVm.EducationDetails) ? cleanedVm.EducationDetails : [];
+        let studentGroup = extractStudentGroup(cleanedVm, html);
+        if (!studentGroup) {
+          studentGroup = await fetchGroupFallbackFromDetails(cookie, "/details/zachetka");
+        }
 
         return jsonResponse({
           ok: true,
           studentName: extractStudentName(html),
-          educationDetails: cleanStrings(rawDetails)
+          studentGroup,
+          educationDetails: rawDetails
         });
       }
 
