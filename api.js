@@ -61,17 +61,28 @@ window.AppAPI = (() => {
     const raw = String(value ?? "all").trim().toLowerCase();
     if (!raw || raw === "all" || raw === "0" || raw === "все") return "all";
     const digits = raw.replace(/\D/g, "");
-    if (digits && Number(digits) >= 1 && Number(digits) <= 12) {
-      return String(Number(digits));
+    if (digits && digits.length === 1 && Number(digits) >= 1 && Number(digits) <= 9) {
+      return digits;
     }
     return "all";
   }
 
   function extractSubGroupDigits(val) {
+    if (typeof cfg?.SCHEDULE_API?.parseSubGroupDigitsList === "function") {
+      return cfg.SCHEDULE_API.parseSubGroupDigitsList(val);
+    }
     const s = String(val ?? "").trim();
-    if (!s) return "";
-    const digits = s.replace(/\D/g, "");
-    return digits ? String(Number(digits)) : "";
+    if (!s || s === "0") return [];
+    const found = s.match(/[1-9]/g);
+    return found ? Array.from(new Set(found)).sort((a, b) => Number(a) - Number(b)) : [];
+  }
+
+  function matchesSubgroup(lessonSubgroup, selectedSubgroup) {
+    const target = normalizeSubGroupFilter(selectedSubgroup);
+    if (target === "all") return true;
+    const list = extractSubGroupDigits(lessonSubgroup);
+    if (!list.length) return true;
+    return list.includes(target);
   }
 
   function filterLessonsBySubGroup(lessons, selectedSubGroup = "all", targetGroupEntity = null) {
@@ -84,7 +95,7 @@ window.AppAPI = (() => {
 
     return list.filter((lesson) => {
       if (!lesson || typeof lesson !== "object") return false;
-      let lessonSg = "";
+      let rawSg = "";
 
       // 1. Сначала ищем подгруппу именно у нужной группы внутри groupObjs (как в рабочем проекте)
       if (Array.isArray(lesson.groupObjs) && lesson.groupObjs.length > 0) {
@@ -97,23 +108,23 @@ window.AppAPI = (() => {
         }
         if (!matchedGrp) matchedGrp = lesson.groupObjs[0];
         if (matchedGrp && matchedGrp.subGroup) {
-          lessonSg = extractSubGroupDigits(matchedGrp.subGroup);
+          rawSg = matchedGrp.subGroup;
         }
       }
 
       // 2. Фолбэк на общее поле subGroup у пары
-      if (!lessonSg && lesson.subGroup) {
-        lessonSg = extractSubGroupDigits(lesson.subGroup);
+      if (!rawSg && lesson.subGroup) {
+        rawSg = lesson.subGroup;
       }
 
       // 3. Фолбэк на текст примечания / типа / предмета
-      if (!lessonSg && typeof cfg?.SCHEDULE_API?.parseSubGroupFromText === "function") {
-        lessonSg = cfg.SCHEDULE_API.parseSubGroupFromText(lesson.note || "")
+      if (!rawSg && typeof cfg?.SCHEDULE_API?.parseSubGroupFromText === "function") {
+        rawSg = cfg.SCHEDULE_API.parseSubGroupFromText(lesson.note || "")
           || cfg.SCHEDULE_API.parseSubGroupFromText(lesson.typeName || "")
           || cfg.SCHEDULE_API.parseSubGroupFromText(lesson.subject || "");
       }
 
-      return !lessonSg || lessonSg === target;
+      return matchesSubgroup(rawSg, target);
     });
   }
 
@@ -126,8 +137,9 @@ window.AppAPI = (() => {
 
   function setCache(key, data) {
     if (!isValidCachePayload(data)) return;
+    const now = Date.now();
     try {
-      localStorage.setItem(`ncfu_cache_${key}`, JSON.stringify({ ts: Date.now(), data }));
+      localStorage.setItem(`ncfu_cache_${key}`, JSON.stringify({ ts: now, updatedAt: now, data }));
     } catch {
       // ignore
     }
@@ -138,12 +150,13 @@ window.AppAPI = (() => {
       const raw = localStorage.getItem(`ncfu_cache_${key}`);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== "object" || !("data" in parsed) || typeof parsed.ts !== "number") {
+      const stamp = typeof parsed?.updatedAt === "number" ? parsed.updatedAt : parsed?.ts;
+      if (!parsed || typeof parsed !== "object" || !("data" in parsed) || typeof stamp !== "number") {
         return null;
       }
-      const expired = Boolean(ttlMs && Date.now() - parsed.ts > ttlMs);
+      const expired = Boolean(ttlMs && Date.now() - stamp > ttlMs);
       if (expired && !allowExpired) return null;
-      return { data: parsed.data, ts: parsed.ts, expired };
+      return { data: parsed.data, ts: stamp, updatedAt: stamp, expired };
     } catch {
       return null;
     }
@@ -477,11 +490,30 @@ window.AppAPI = (() => {
     const normTarget = normalizeSearchText(rawName);
     if (!normTarget) return null;
 
-    const normalizedQuery = rawName
+    const cachedId = getResolvedEntityId("group", rawName);
+    if (cachedId && /^\d+$/.test(String(cachedId))) {
+      return { type: "group", id: String(cachedId), name: rawName };
+    }
+
+    const normalizedDash = rawName
       .replace(/[–—]/g, "-")
       .replace(/\s*-\s*/g, "-")
       .replace(/\s+/g, " ")
       .trim();
+    const normalizedQuery = normalizeGroupQuery(normalizedDash);
+
+    const queries = [];
+    const pushUnique = (q) => {
+      const s = String(q || "").trim();
+      if (s && !queries.includes(s)) queries.push(s);
+    };
+    pushUnique(normalizedQuery);
+    pushUnique(normalizedDash);
+    pushUnique(rawName);
+    const prefixMatch = normalizedDash.match(/^([а-яёa-z]{2,8})/i);
+    if (prefixMatch && normalizeSearchText(prefixMatch[1]) !== normTarget) {
+      pushUnique(prefixMatch[1]);
+    }
 
     const findExact = (items) => {
       if (!Array.isArray(items)) return null;
@@ -489,23 +521,17 @@ window.AppAPI = (() => {
         item &&
         item.type === "group" &&
         item.id &&
+        /^\d+$/.test(String(item.id).trim()) &&
         item.name &&
         normalizeSearchText(item.name) === normTarget
       ) || null;
     };
 
     try {
-      let exact = findExact(await searchScheduleEntities(rawName, "group"));
-
-      if (!exact && normalizedQuery && normalizedQuery !== rawName) {
-        exact = findExact(await searchScheduleEntities(normalizedQuery, "group"));
-      }
-
-      if (!exact) {
-        const prefixMatch = normalizedQuery.match(/^([а-яёa-z]{2,6})/i);
-        if (prefixMatch && normalizeSearchText(prefixMatch[1]) !== normTarget) {
-          exact = findExact(await searchScheduleEntities(prefixMatch[1], "group"));
-        }
+      let exact = null;
+      for (const q of queries) {
+        exact = findExact(await searchScheduleEntities(q, "group"));
+        if (exact) break;
       }
 
       if (!exact) return null;
@@ -526,6 +552,12 @@ window.AppAPI = (() => {
     if (!entity || /^\d+$/.test(String(entity.id || "").trim())) return entity;
     const cachedId = getResolvedEntityId(entity.type, entity.name || entity.id);
     if (cachedId) return { ...entity, id: cachedId };
+
+    if (entity.type === "group") {
+      const resolvedGroup = await resolveGroupEntityByName(entity.name || entity.id);
+      if (resolvedGroup && resolvedGroup.id) return resolvedGroup;
+      return entity;
+    }
 
     try {
       const items = await searchScheduleEntities(entity.name || entity.id, entity.type);
@@ -599,21 +631,41 @@ window.AppAPI = (() => {
       });
   }
 
+  function getWeekCacheKey(entity, mondayDate) {
+    const mondayIso = toIsoDate(mondayDate);
+    return `sched_${entity.type}_${normalizeSearchText(entity.name || entity.id)}_${mondayIso}`;
+  }
+
+  function getCachedWeekSchedule(entity, mondayDate) {
+    if (!entity) return null;
+    const entry = getCacheEntry(getWeekCacheKey(entity, mondayDate), cfg.CACHE_TTL_SCHEDULE_MS, true);
+    if (!entry || !Array.isArray(entry.data)) return null;
+    return { lessons: entry.data, updatedAt: entry.updatedAt, expired: entry.expired };
+  }
+
   async function fetchWeekSchedule(entity, mondayDate, force = false) {
     const mondayIso = toIsoDate(mondayDate);
-    const cacheKey = `sched_${entity.type}_${normalizeSearchText(entity.name || entity.id)}_${mondayIso}`;
+    const cacheKey = getWeekCacheKey(entity, mondayDate);
 
     if (!force) {
-      const cached = getCache(cacheKey, cfg.CACHE_TTL_SCHEDULE_MS, !navigator.onLine);
-      if (Array.isArray(cached)) {
-        return { lessons: cached, isDemo: !isScheduleConfigured(), isStale: !navigator.onLine };
+      const entry = getCacheEntry(cacheKey, cfg.CACHE_TTL_SCHEDULE_MS, !navigator.onLine);
+      if (entry && Array.isArray(entry.data)) {
+        return { lessons: entry.data, isDemo: !isScheduleConfigured(), isStale: !navigator.onLine || entry.expired, updatedAt: entry.updatedAt };
       }
     }
 
     if (!isScheduleConfigured()) {
       const demo = buildDemoWeekLessons(entity, mondayDate);
       setCache(cacheKey, demo);
-      return { lessons: demo, isDemo: true, isStale: false };
+      return { lessons: demo, isDemo: true, isStale: false, updatedAt: Date.now() };
+    }
+
+    if (!navigator.onLine) {
+      const stale = getCacheEntry(cacheKey, 0, true);
+      if (stale && Array.isArray(stale.data)) {
+        return { lessons: stale.data, isDemo: false, isStale: true, updatedAt: stale.updatedAt };
+      }
+      throw new Error("Нет подключения к интернету");
     }
 
     if (inFlightWeekMap.has(cacheKey)) {
@@ -631,14 +683,15 @@ window.AppAPI = (() => {
           "json"
         );
         const lessons = flattenScheduleResponse(raw, mondayIso);
+        const updatedAt = Date.now();
         if (Array.isArray(lessons)) {
           setCache(cacheKey, lessons);
         }
-        return { lessons, isDemo: false, isStale: false, resolvedId: resolved.id };
+        return { lessons, isDemo: false, isStale: false, resolvedId: resolved.id, updatedAt };
       } catch (err) {
-        const stale = getCache(cacheKey, 0, true);
-        if (Array.isArray(stale)) {
-          return { lessons: stale, isDemo: false, isStale: true };
+        const stale = getCacheEntry(cacheKey, 0, true);
+        if (stale && Array.isArray(stale.data)) {
+          return { lessons: stale.data, isDemo: false, isStale: true, updatedAt: stale.updatedAt };
         }
         throw err;
       }
@@ -715,6 +768,7 @@ window.AppAPI = (() => {
     searchScheduleEntities,
     resolveGroupEntityByName,
     filterLessonsBySubGroup,
+    getCachedWeekSchedule,
     fetchWeekSchedule,
     authInit,
     authLogin,

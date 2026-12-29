@@ -268,11 +268,33 @@ window.APP_CONFIG = {
       return "";
     },
 
+    parseSubGroupDigitsList(rawVal) {
+      if (rawVal === undefined || rawVal === null) return [];
+      if (typeof rawVal === "object") {
+        const numCand = rawVal.Number ?? rawVal.number ?? rawVal.Num ?? rawVal.num;
+        if (numCand !== undefined && numCand !== null && String(numCand).trim() !== "") {
+          return this.parseSubGroupDigitsList(numCand);
+        }
+        const text = this.pickText(rawVal, ["Name", "name", "Title", "title", "Text", "text", "ShortName", "Value", "value"]);
+        return text ? this.parseSubGroupDigitsList(text) : [];
+      }
+      const s = String(rawVal).trim();
+      if (!s || s === "0" || /^(?:нет|общ(?:ая|ий|ее)|вс[ея]|вся\s+группа|all|none)$/i.test(s)) {
+        return [];
+      }
+      const found = s.match(/[1-9]/g);
+      return found ? Array.from(new Set(found)).sort((a, b) => Number(a) - Number(b)) : [];
+    },
+
+    formatSubGroupLabel(rawVal) {
+      const list = this.parseSubGroupDigitsList(rawVal);
+      if (!list.length) return "";
+      if (list.length === 1) return `Подгруппа ${list[0]}`;
+      return `Подгруппы ${list.join(", ")}`;
+    },
+
     parseSubGroupValue(rawVal) {
       if (rawVal === undefined || rawVal === null) return "";
-      if (typeof rawVal === "number") {
-        return Number.isInteger(rawVal) && rawVal >= 1 && rawVal <= 12 ? String(rawVal) : "";
-      }
       if (typeof rawVal === "object") {
         const numCand = rawVal.Number ?? rawVal.number ?? rawVal.Num ?? rawVal.num;
         if (numCand !== undefined && numCand !== null && String(numCand).trim() !== "") {
@@ -285,10 +307,9 @@ window.APP_CONFIG = {
       if (!s || s === "0" || /^(?:нет|общ(?:ая|ий|ее)|вс[ея]|вся\s+группа|all|none)$/i.test(s)) {
         return "";
       }
-      // Простое извлечение цифры подгруппы (как в рабочем проекте)
-      const digits = s.replace(/\D/g, "");
-      if (digits && Number(digits) >= 1 && Number(digits) <= 12) {
-        return String(Number(digits));
+      const list = this.parseSubGroupDigitsList(s);
+      if (list.length) {
+        return list.join(", ");
       }
       return this.parseSubGroupFromText(s);
     },
@@ -420,8 +441,10 @@ window.APP_CONFIG = {
       }
 
       if (subGroup && !this.parseSubGroupFromText(note)) {
-        const subGroupLabel = `Подгруппа ${subGroup}`;
-        note = note ? `${note} • ${subGroupLabel}` : subGroupLabel;
+        const subGroupLabel = this.formatSubGroupLabel(subGroup);
+        if (subGroupLabel) {
+          note = note ? `${note} • ${subGroupLabel}` : subGroupLabel;
+        }
       }
 
       return {

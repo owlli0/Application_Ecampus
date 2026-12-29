@@ -378,6 +378,65 @@ function extractStudentGroup(vm, html) {
   return extractGroupFromViewModel(vm) || extractGroupFromHtml(html) || "";
 }
 
+function extractGroupFromMyScheduleViewModel(vm) {
+  if (!vm || typeof vm !== "object" || !Array.isArray(vm.weekdays)) {
+    return { name: "", id: null };
+  }
+
+  const counts = new Map();
+  for (const day of vm.weekdays) {
+    if (!day || !Array.isArray(day.Lessons)) continue;
+    for (const lesson of day.Lessons) {
+      if (!lesson || !Array.isArray(lesson.Groups)) continue;
+      for (const grp of lesson.Groups) {
+        if (!grp || typeof grp !== "object") continue;
+        const name = normalizeGroupCandidate(grp.Name ?? grp.name ?? "");
+        const rawId = Number(grp.Id ?? grp.id);
+        const id = Number.isInteger(rawId) && rawId > 0 ? rawId : null;
+        if (!name || !id) continue;
+        const key = `${id}__${name.toLowerCase()}`;
+        const prev = counts.get(key);
+        if (prev) {
+          prev.count++;
+        } else {
+          counts.set(key, { name, id, count: 1 });
+        }
+      }
+    }
+  }
+
+  let best = null;
+  for (const entry of counts.values()) {
+    if (!best || entry.count > best.count) {
+      best = entry;
+    }
+  }
+
+  return best ? { name: best.name, id: best.id } : { name: "", id: null };
+}
+
+async function fetchGroupFromMySchedule(cookie) {
+  if (!cookie) return { name: "", id: null };
+  try {
+    const res = await fetch(`${ECAMPUS_BASE}/schedule/my/student`, {
+      headers: {
+        "User-Agent": UA,
+        "Cookie": cookie,
+        "Referer": `${ECAMPUS_BASE}/studies`
+      },
+      redirect: "manual"
+    });
+    if (res.status !== 200) return { name: "", id: null };
+    const html = await res.text();
+    if (!html || isLoginPageHtml(html)) return { name: "", id: null };
+    const vm = extractViewModelFromHtml(html);
+    if (!vm) return { name: "", id: null };
+    return extractGroupFromMyScheduleViewModel(cleanStrings(vm));
+  } catch {
+    return { name: "", id: null };
+  }
+}
+
 async function fetchGroupFallbackFromDetails(cookie, refererPath = "/studies") {
   if (!cookie) return "";
   try {
@@ -505,7 +564,9 @@ export default {
         }
 
         const cleanedVm = cleanStrings(vm);
-        let studentGroup = extractStudentGroup(cleanedVm, html);
+        const mySchedGroup = await fetchGroupFromMySchedule(cookie);
+        let studentGroup = mySchedGroup.name || extractStudentGroup(cleanedVm, html);
+        const studentGroupId = mySchedGroup.id;
         if (!studentGroup) {
           studentGroup = await fetchGroupFallbackFromDetails(cookie, "/studies");
         }
@@ -514,6 +575,7 @@ export default {
           ok: true,
           studentName: extractStudentName(html),
           studentGroup,
+          studentGroupId,
           viewModel: cleanedVm
         });
       }
@@ -644,7 +706,9 @@ export default {
         const vm = extractViewModelFromHtml(html);
         const cleanedVm = vm ? cleanStrings(vm) : null;
         const rawDetails = cleanedVm && Array.isArray(cleanedVm.EducationDetails) ? cleanedVm.EducationDetails : [];
-        let studentGroup = extractStudentGroup(cleanedVm, html);
+        const mySchedGroup = await fetchGroupFromMySchedule(cookie);
+        let studentGroup = mySchedGroup.name || extractStudentGroup(cleanedVm, html);
+        const studentGroupId = mySchedGroup.id;
         if (!studentGroup) {
           studentGroup = await fetchGroupFallbackFromDetails(cookie, "/details/zachetka");
         }
@@ -653,7 +717,50 @@ export default {
           ok: true,
           studentName: extractStudentName(html),
           studentGroup,
+          studentGroupId,
           educationDetails: rawDetails
+        });
+      }
+
+      // 6b. Личное расписание студента (/schedule/my/student)
+      if (pathname === "/api/my-schedule" && request.method === "GET") {
+        const cookie = request.headers.get("X-Ecampus-Cookie") || "";
+        if (!cookie) {
+          return jsonResponse({ ok: false, error: "Требуется авторизация" }, 401);
+        }
+
+        const res = await fetch(`${ECAMPUS_BASE}/schedule/my/student`, {
+          headers: {
+            "User-Agent": UA,
+            "Cookie": cookie,
+            "Referer": `${ECAMPUS_BASE}/studies`
+          },
+          redirect: "manual"
+        });
+
+        if (res.status === 302 || res.status === 401 || res.status === 403) {
+          return jsonResponse({ ok: false, error: "Сессия истекла" }, 401);
+        }
+
+        const html = await res.text();
+        if (isLoginPageHtml(html)) {
+          return jsonResponse({ ok: false, error: "Сессия истекла" }, 401);
+        }
+
+        const vm = extractViewModelFromHtml(html);
+        if (!vm) {
+          return jsonResponse({ ok: false, error: "Сессия истекла" }, 401);
+        }
+
+        const cleanedVm = cleanStrings(vm);
+        const mySchedGroup = extractGroupFromMyScheduleViewModel(cleanedVm);
+
+        return jsonResponse({
+          ok: true,
+          studentName: extractStudentName(html),
+          studentGroup: mySchedGroup.name,
+          studentGroupId: mySchedGroup.id,
+          viewModel: cleanedVm
         });
       }
 

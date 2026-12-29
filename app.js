@@ -3,13 +3,14 @@
   const CFG = window.APP_CONFIG;
   const systemDarkMq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
-  const initialMyGroup = localStorage.getItem("ecampusCookie")
-    ? loadJson("ncfu_my_group", { ...CFG.DEFAULT_GROUP })
+  const isInitiallyAuth = Boolean(localStorage.getItem("ecampusCookie"));
+  const initialMyGroup = isInitiallyAuth
+    ? loadJson("ncfu_my_group", null)
     : { ...CFG.DEFAULT_GROUP };
   const initialMySubGroup = normalizeSubGroupChoice(loadJson("ncfu_my_subgroup", "all"));
 
   const state = {
-    isAuth: Boolean(localStorage.getItem("ecampusCookie")),
+    isAuth: isInitiallyAuth,
     activeTab: "schedule",
     pendingAuth: { cookie: "", token: "" },
     deferredInstallPrompt: null,
@@ -19,7 +20,7 @@
     mySubGroup: initialMySubGroup,
 
     // Расписание (независимо от подгруппы в Профиле)
-    schedEntity: loadJson("ncfu_last_entity", initialMyGroup),
+    schedEntity: loadJson("ncfu_last_entity", initialMyGroup || { ...CFG.DEFAULT_GROUP }),
     schedFavorites: loadJson("ncfu_favorites", []),
     schedSubGroup: normalizeSubGroupChoice(loadJson("ncfu_sched_subgroup", "all")),
     schedShowPastDays: false,
@@ -32,11 +33,14 @@
     schedRecent: loadJson("ncfu_recent_entities", []),
     schedReqSeq: 0,
     todayLessons: [],
+    homeDisplayDateIso: "",
+    homeDisplayLessons: [],
     scheduleIsDemo: !API.isScheduleConfigured(),
 
     // Учёба
     studies: {
       studentName: "",
+      studentGroup: "",
       specialityName: "",
       photoUrl: "",
       studentId: null,
@@ -54,6 +58,7 @@
 
     // Оформление
     theme: loadJson("ncfu_theme", { ...CFG.DEFAULT_THEME }),
+    lastOfflineDataTs: 0,
     liveTimerId: null,
     lastLivePhaseKey: ""
   };
@@ -112,6 +117,58 @@
     el.classList.add("show");
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function formatUpdatedAt(ts) {
+    if (!ts || !Number.isFinite(Number(ts))) return "";
+    const d = new Date(Number(ts));
+    if (Number.isNaN(d.getTime())) return "";
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const min = String(d.getMinutes()).padStart(2, "0");
+    return `${dd}.${mm} ${hh}:${min}`;
+  }
+
+  function isNetworkError(err) {
+    if (!navigator.onLine) return true;
+    if (!err) return false;
+    if (err.name === "TypeError" || err.name === "AbortError") return true;
+    const msg = String(err.message || err).toLowerCase();
+    return msg.includes("failed to fetch") || msg.includes("network") || msg.includes("ожидания") || msg.includes("нет подключения");
+  }
+
+  function showOfflineBanner(ts = 0) {
+    const el = document.getElementById("offlineBanner");
+    if (ts && Number.isFinite(Number(ts))) state.lastOfflineDataTs = Number(ts);
+    const stamp = formatUpdatedAt(state.lastOfflineDataTs);
+    if (el) {
+      el.textContent = stamp
+        ? `Офлайн-режим • данные от ${stamp}`
+        : "Офлайн-режим • показаны сохранённые данные";
+      el.classList.remove("hidden");
+    }
+    setStatus("Офлайн", "warn");
+  }
+
+  function hideOfflineBanner() {
+    const el = document.getElementById("offlineBanner");
+    if (el) el.classList.add("hidden");
+  }
+
+  function refreshActiveTabInBackground() {
+    if (!navigator.onLine) return;
+    if (state.activeTab === "home") {
+      loadTodayHomeSchedule(true);
+      loadStudiesPortal(true);
+    } else if (state.activeTab === "schedule") {
+      loadScheduleForSelectedWeek(true);
+      if (state.schedCalOpen) loadDotsForCalendarMonth(state.schedCalMonth, true);
+    } else if (state.activeTab === "subjects") {
+      loadStudiesPortal(true);
+    } else if (state.activeTab === "zachetka") {
+      loadZachetka(true);
+    }
   }
 
   function setStatus(text, kind = "ok") {
@@ -240,12 +297,21 @@
     );
   }
 
+  function hasMyGroup() {
+    return Boolean(state.myGroup && state.myGroup.name);
+  }
+
+  function getMyGroupLabel() {
+    return hasMyGroup() ? state.myGroup.name : (state.isAuth ? "Группа не указана" : CFG.DEFAULT_GROUP.name);
+  }
+
   async function syncMyGroupFromAccount(rawGroupName) {
     const cleanName = String(rawGroupName || "").trim();
     if (!cleanName || !state.isAuth) return;
 
-    const sameAsCurrent = API.normalizeSearchText(state.myGroup?.name) === API.normalizeSearchText(cleanName);
-    const hasNumericId = /^\d+$/.test(String(state.myGroup?.id || "").trim());
+    const normClean = API.normalizeSearchText(cleanName);
+    const sameAsCurrent = hasMyGroup() && API.normalizeSearchText(state.myGroup.name) === normClean;
+    const hasNumericId = hasMyGroup() && /^\d+$/.test(String(state.myGroup.id || "").trim());
 
     if (!sameAsCurrent) {
       state.myGroup = { type: "group", id: cleanName, name: cleanName };
@@ -256,7 +322,9 @@
 
     if (!sameAsCurrent || !hasNumericId) {
       const resolved = await API.resolveGroupEntityByName(cleanName);
-      if (resolved && state.isAuth) {
+      if (!state.isAuth) return;
+      if (state.myGroup && API.normalizeSearchText(state.myGroup.name) !== normClean) return;
+      if (resolved) {
         state.myGroup = resolved;
         saveJson("ncfu_my_group", state.myGroup);
         renderProfile();
@@ -280,7 +348,8 @@
 
   function openMyGroupCurrentWeek() {
     const today = new Date();
-    state.schedEntity = { ...state.myGroup };
+    const target = hasMyGroup() ? { ...state.myGroup } : { ...CFG.DEFAULT_GROUP };
+    state.schedEntity = target;
     saveJson("ncfu_last_entity", state.schedEntity);
     state.schedSelectedDate = today;
     state.schedCalMonth = new Date(today.getFullYear(), today.getMonth(), 1);
@@ -393,6 +462,14 @@
         cookie: state.pendingAuth.cookie
       });
       if (data.ok && data.cookie) {
+        localStorage.removeItem("ncfu_my_group");
+        localStorage.removeItem("ncfu_last_entity");
+        API.clearAllCaches(true);
+        state.myGroup = null;
+        state.studies.studentGroup = "";
+        state.todayLessons = [];
+        state.homeDisplayDateIso = "";
+        state.homeDisplayLessons = [];
         localStorage.setItem("ecampusCookie", data.cookie);
         updateAuthModeUI();
         showToast("Вход выполнен");
@@ -416,8 +493,14 @@
   function handleLogout() {
     localStorage.removeItem("ecampusCookie");
     localStorage.removeItem("ncfu_my_group");
+    localStorage.removeItem("ncfu_last_entity");
     API.clearAllCaches(true);
     state.myGroup = { ...CFG.DEFAULT_GROUP };
+    state.schedEntity = { ...CFG.DEFAULT_GROUP };
+    state.todayLessons = [];
+    state.homeDisplayDateIso = "";
+    state.homeDisplayLessons = [];
+    state.studies.studentGroup = "";
     state.studies.courses = [];
     state.studies.termsCache = {};
     state.studies.photoUrl = "";
@@ -478,13 +561,18 @@
   function buildDayHeadingHtml(dateIso, options = {}) {
     const d = API.parseIsoDate(dateIso);
     const todayIso = API.toIsoDate(new Date());
-    const weekday = capitalize(d.toLocaleDateString("ru-RU", { weekday: "long" }));
+    const headingText = options.customLabel || capitalize(d.toLocaleDateString("ru-RU", { weekday: "long" }));
     const dateLabel = d.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+    const badgeHtml = dateIso === todayIso
+      ? `<span class="today-pill">СЕГОДНЯ</span>`
+      : options.badgeText
+        ? `<span class="today-pill">${escapeHtml(options.badgeText)}</span>`
+        : "";
     return `
       <div class="day-head">
         <div class="day-head-left">
-          <span class="day-head-name">${escapeHtml(weekday)}</span>
-          ${dateIso === todayIso ? `<span class="today-pill">СЕГОДНЯ</span>` : ""}
+          <span class="day-head-name">${escapeHtml(headingText)}</span>
+          ${badgeHtml}
         </div>
         <div class="day-head-right">
           <span class="day-head-date">${escapeHtml(dateLabel)}</span>
@@ -540,6 +628,15 @@
 
     const showTeacherLink = Boolean(lesson.teacher && !hideTeacher);
 
+    const displayNote = lesson.note
+      ? String(lesson.note).replace(/Подгруппа\s+([1-9][1-9,\s\-–—/и&]*)/gi, (full, rawSg) => {
+        if (typeof CFG?.SCHEDULE_API?.formatSubGroupLabel === "function") {
+          return CFG.SCHEDULE_API.formatSubGroupLabel(rawSg) || full;
+        }
+        return full;
+      })
+      : "";
+
     return `
       <div class="lesson-card ${catClass} ${isCurrent ? "is-current" : ""} ${isPast ? "is-past" : ""}">
         <div class="lesson-top-row">
@@ -554,7 +651,7 @@
         <div class="lesson-tags-row">
           <span class="badge ${badgeClass} badge-caps">${escapeHtml(lesson.typeName)}</span>
           ${roomInfo ? `<button type="button" class="room-chip" data-jump-type="room" data-jump-name="${escapeHtml(lesson.room)}" data-jump-id="${escapeHtml(lesson.roomId || lesson.room)}">📍 ${escapeHtml(roomInfo.display)} ↗</button>` : ""}
-          ${lesson.note ? `<span class="badge badge-muted">${escapeHtml(lesson.note)}</span>` : ""}
+          ${displayNote ? `<span class="badge badge-muted">${escapeHtml(displayNote)}</span>` : ""}
         </div>
         ${(showTeacherLink || groupLinks.length) ? `
           <div class="lesson-meta-row">
@@ -642,11 +739,15 @@
   }
 
   function getFilteredHomeTodayLessons() {
-    return API.filterLessonsBySubGroup(state.todayLessons || [], state.mySubGroup, state.myGroup);
+    const base = state.homeDisplayLessons.length ? state.homeDisplayLessons : (state.todayLessons || []);
+    return API.filterLessonsBySubGroup(base, state.mySubGroup, state.myGroup);
   }
 
   function computeLivePhaseKey() {
     const todayIso = API.toIsoDate(new Date());
+    if (state.activeTab === "home" && state.homeDisplayDateIso && state.homeDisplayDateIso !== todayIso) {
+      return `future_${state.homeDisplayDateIso}`;
+    }
     const lessons = state.activeTab === "schedule"
       ? getFilteredDayLessons(todayIso)
       : getFilteredHomeTodayLessons();
@@ -709,43 +810,155 @@
   function renderHomeStats() {
     const stats = computeTermStats(state.studies.courses);
     document.getElementById("homeAttValue").textContent = `${stats.attPercent}%`;
-    document.getElementById("homeAttSub").textContent = `${stats.attended} из ${stats.totalPast} • ${state.myGroup.name}`;
+    document.getElementById("homeAttSub").textContent = `${stats.attended} из ${stats.totalPast} • ${getMyGroupLabel()}`;
     document.getElementById("homeMissValue").textContent = `${stats.unexcused + stats.excused}`;
     document.getElementById("homeMissSub").textContent = `Неуваж: ${stats.unexcused} • Уваж: ${stats.excused}`;
+  }
+
+  function getAccusativeDayHeading(dateIso) {
+    const d = API.parseIsoDate(dateIso);
+    const dow = d.getDay();
+    const map = {
+      1: "Расписание на понедельник",
+      2: "Расписание на вторник",
+      3: "Расписание на среду",
+      4: "Расписание на четверг",
+      5: "Расписание на пятницу",
+      6: "Расписание на субботу",
+      0: "Расписание на воскресенье"
+    };
+    return map[dow] || capitalize(d.toLocaleDateString("ru-RU", { weekday: "long" }));
+  }
+
+  function areAllDayLessonsFinished(lessons, dateObj) {
+    if (!Array.isArray(lessons) || !lessons.length) return true;
+    const now = Date.now();
+    let maxEnd = 0;
+    for (const l of lessons) {
+      if (!l.endTime) return false;
+      const endMs = timeToDateOnDay(dateObj, l.endTime).getTime();
+      if (endMs > maxEnd) maxEnd = endMs;
+    }
+    return maxEnd > 0 && now >= maxEnd;
   }
 
   async function loadTodayHomeSchedule(force = false) {
     const today = new Date();
     const todayIso = API.toIsoDate(today);
-    const monday = API.getMonday(today);
+    const initialDate = today.getDay() === 0 ? API.addDays(today, 1) : today;
+    const initialIso = API.toIsoDate(initialDate);
 
-    if (!state.todayLessons.length || force) {
+    if (!hasMyGroup()) {
+      state.todayLessons = [];
+      state.homeDisplayDateIso = initialIso;
+      state.homeDisplayLessons = [];
       document.getElementById("homeTodayList").innerHTML =
-        buildDayHeadingHtml(todayIso, { showFullWeekBtn: true }) + renderScheduleSkeletons(3);
+        buildDayHeadingHtml(initialIso, { showFullWeekBtn: true }) +
+        `<div class="card"><div class="muted-note">Определяем вашу группу из eCampus... Если она не подтянулась автоматически, откройте «Расписание» и найдите её вручную.</div></div>`;
+      return;
+    }
+
+    const cachedInitial = API.getCachedWeekSchedule(state.myGroup, initialDate);
+    if (cachedInitial && !force) {
+      state.todayLessons = cachedInitial.lessons.filter((l) => l.date === todayIso);
+      const cachedRaw = cachedInitial.lessons.filter((l) => l.date === initialIso);
+      state.homeDisplayDateIso = initialIso;
+      state.homeDisplayLessons = cachedRaw;
+      state.lastOfflineDataTs = cachedInitial.updatedAt || state.lastOfflineDataTs;
+      renderHomeTodayLessons();
+      if (!navigator.onLine) {
+        showOfflineBanner(cachedInitial.updatedAt);
+        return;
+      }
+    } else if (!state.homeDisplayLessons.length || force) {
+      const opts = initialIso !== todayIso
+        ? { showFullWeekBtn: true, customLabel: getAccusativeDayHeading(initialIso) }
+        : { showFullWeekBtn: true };
+      document.getElementById("homeTodayList").innerHTML =
+        buildDayHeadingHtml(initialIso, opts) + renderScheduleSkeletons(3);
     }
 
     try {
-      const { lessons, isDemo, isStale } = await API.fetchWeekSchedule(state.myGroup, monday, force);
+      const weekCache = new Map();
+      let isDemo = state.scheduleIsDemo;
+      let isStale = false;
+      let latestUpdatedAt = 0;
+
+      const getWeekLessons = async (dateObj) => {
+        const mon = API.getMonday(dateObj);
+        const monIso = API.toIsoDate(mon);
+        if (weekCache.has(monIso)) return weekCache.get(monIso);
+        const res = await API.fetchWeekSchedule(state.myGroup, mon, force);
+        isDemo = res.isDemo;
+        isStale = isStale || res.isStale;
+        if (res.updatedAt) latestUpdatedAt = Math.max(latestUpdatedAt, res.updatedAt);
+        weekCache.set(monIso, res.lessons);
+        return res.lessons;
+      };
+
+      const initialWeek = await getWeekLessons(initialDate);
+      state.todayLessons = initialWeek.filter((l) => l.date === todayIso);
+
+      let chosenIso = initialIso;
+      let chosenRaw = initialWeek.filter((l) => l.date === initialIso);
+      const chosenFiltered = API.filterLessonsBySubGroup(chosenRaw, state.mySubGroup, state.myGroup);
+
+      const needNextDay = chosenIso === todayIso
+        ? (!chosenFiltered.length || areAllDayLessonsFinished(chosenFiltered, today))
+        : !chosenFiltered.length;
+
+      if (needNextDay) {
+        for (let offset = 1; offset <= 7; offset++) {
+          const candDate = API.addDays(initialDate, offset);
+          if (candDate.getDay() === 0) continue;
+          const candIso = API.toIsoDate(candDate);
+          const candWeek = await getWeekLessons(candDate);
+          const candRaw = candWeek.filter((l) => l.date === candIso);
+          const candFiltered = API.filterLessonsBySubGroup(candRaw, state.mySubGroup, state.myGroup);
+          if (candFiltered.length) {
+            chosenIso = candIso;
+            chosenRaw = candRaw;
+            break;
+          }
+        }
+      }
+
       state.scheduleIsDemo = isDemo;
-      state.todayLessons = lessons.filter((l) => l.date === todayIso);
+      state.homeDisplayDateIso = chosenIso;
+      state.homeDisplayLessons = chosenRaw;
       if (isSameGroup(state.schedEntity, state.myGroup)) {
         state.schedLessonsMap[todayIso] = state.todayLessons;
+        if (chosenIso !== todayIso) state.schedLessonsMap[chosenIso] = chosenRaw;
       }
       state.lastLivePhaseKey = computeLivePhaseKey();
       renderHomeTodayLessons();
-      if (isStale) setStatus("Офлайн (кэш)", "warn");
+      if (isStale) {
+        showOfflineBanner(latestUpdatedAt);
+      } else {
+        hideOfflineBanner();
+        setStatus(isDemo ? "Демо-режим" : "Актуально", isDemo ? "warn" : "ok");
+      }
     } catch (err) {
-      document.getElementById("homeTodayList").innerHTML =
-        buildDayHeadingHtml(todayIso, { showFullWeekBtn: true }) +
-        `<div class="card"><div class="muted-note" style="color:var(--danger);">${escapeHtml(err.message)}</div></div>`;
+      if (state.homeDisplayLessons.length || isNetworkError(err)) {
+        showOfflineBanner(cachedInitial?.updatedAt || state.lastOfflineDataTs);
+      }
+      if (!state.homeDisplayLessons.length) {
+        document.getElementById("homeTodayList").innerHTML =
+          buildDayHeadingHtml(initialIso, { showFullWeekBtn: true }) +
+          `<div class="card"><div class="muted-note" style="color:var(--danger);">${escapeHtml(err.message)}</div></div>`;
+      }
     }
   }
 
   function renderHomeTodayLessons() {
     const todayIso = API.toIsoDate(new Date());
+    const displayIso = state.homeDisplayDateIso || todayIso;
     const filtered = getFilteredHomeTodayLessons();
+    const headingOpts = displayIso !== todayIso
+      ? { showFullWeekBtn: true, customLabel: getAccusativeDayHeading(displayIso) }
+      : { showFullWeekBtn: true };
     document.getElementById("homeTodayList").innerHTML =
-      buildDayHeadingHtml(todayIso, { showFullWeekBtn: true }) + buildDayTimelineHtml(filtered, todayIso, false, false);
+      buildDayHeadingHtml(displayIso, headingOpts) + buildDayTimelineHtml(filtered, displayIso, false, false);
   }
 
   // ---- Расписание ----
@@ -918,13 +1131,31 @@
 
     const mondayIso = API.toIsoDate(monday);
     const hasWeekInMem = Object.prototype.hasOwnProperty.call(state.schedLessonsMap, mondayIso);
-    if (!hasWeekInMem || force) {
+    const cachedWeek = API.getCachedWeekSchedule(state.schedEntity, monday);
+
+    if (cachedWeek && !hasWeekInMem) {
+      for (let i = 0; i < 7; i++) {
+        const d = API.addDays(monday, i);
+        const iso = API.toIsoDate(d);
+        const dayItems = cachedWeek.lessons.filter((l) => l.date === iso);
+        state.schedLessonsMap[iso] = dayItems;
+        state.schedDaysDots[iso] = d.getDay() === 0 ? 0 : dayItems.length;
+      }
+      state.lastOfflineDataTs = cachedWeek.updatedAt || state.lastOfflineDataTs;
+      renderScheduleWeekLessons();
+      if (state.schedCalOpen) renderCalendarGrid();
+    } else if (!hasWeekInMem && !cachedWeek) {
       document.getElementById("schedWeekLessons").innerHTML = renderScheduleSkeletons(4);
     }
 
-    setStatus("Загрузка...", "busy");
+    if (!navigator.onLine) {
+      showOfflineBanner(cachedWeek?.updatedAt || state.lastOfflineDataTs);
+      return;
+    }
+
+    setStatus("Обновление...", "busy");
     try {
-      const { lessons, isDemo, isStale } = await API.fetchWeekSchedule(state.schedEntity, monday, force);
+      const { lessons, isDemo, isStale, updatedAt } = await API.fetchWeekSchedule(state.schedEntity, monday, force || Boolean(cachedWeek));
       if (seq !== state.schedReqSeq || entitySnap !== currentEntityKey()) return;
 
       state.scheduleIsDemo = isDemo;
@@ -947,14 +1178,24 @@
         });
       }
 
-      if (isDemo) setStatus("Демо-режим", "warn");
-      else if (isStale) setStatus("Офлайн (кэш)", "warn");
-      else setStatus("Актуально", "ok");
+      if (isStale) {
+        showOfflineBanner(updatedAt || cachedWeek?.updatedAt || state.lastOfflineDataTs);
+      } else {
+        hideOfflineBanner();
+        if (isDemo) setStatus("Демо-режим", "warn");
+        else setStatus("Актуально", "ok");
+      }
     } catch (err) {
       if (seq !== state.schedReqSeq || entitySnap !== currentEntityKey()) return;
-      setStatus("Ошибка", "err");
-      document.getElementById("schedWeekLessons").innerHTML =
-        `<div class="card"><div class="muted-note" style="color:var(--danger);">${escapeHtml(err.message)}</div></div>`;
+      if (hasWeekInMem || cachedWeek || isNetworkError(err)) {
+        showOfflineBanner(cachedWeek?.updatedAt || state.lastOfflineDataTs);
+      } else {
+        setStatus("Ошибка", "err");
+      }
+      if (!hasWeekInMem && !cachedWeek) {
+        document.getElementById("schedWeekLessons").innerHTML =
+          `<div class="card"><div class="muted-note" style="color:var(--danger);">${escapeHtml(err.message)}</div></div>`;
+      }
     }
   }
 
@@ -1275,6 +1516,9 @@
     const entry = API.getCacheEntry("studies_snapshot", CFG.CACHE_TTL_TERM_MS, true);
     if (entry && entry.data && Array.isArray(entry.data.courses)) {
       state.studies = { ...state.studies, ...entry.data, termsCache: entry.data.termsCache || {} };
+      if (!hasMyGroup() && state.studies.studentGroup) {
+        syncMyGroupFromAccount(state.studies.studentGroup);
+      }
       renderSubjectsUI();
       renderHomeStats();
       renderProfile();
@@ -1286,7 +1530,10 @@
       renderSubjectSkeletons(4);
     }
 
-    if (!navigator.onLine) return;
+    if (!navigator.onLine) {
+      showOfflineBanner(entry?.updatedAt || state.lastOfflineDataTs);
+      return;
+    }
 
     setStatus("Обновление...", "busy");
     try {
@@ -1297,8 +1544,10 @@
         return;
       }
       if (!data.ok || !data.viewModel) throw new Error(data.error || "Ошибка портала");
+      hideOfflineBanner();
 
       if (data.studentGroup) {
+        state.studies.studentGroup = data.studentGroup;
         syncMyGroupFromAccount(data.studentGroup);
       }
 
@@ -1343,7 +1592,11 @@
       if (initialCourses.length) await loadCoursesDetails(initialCourses, currentTermId);
       else if (currentTermId) await selectTerm(currentTermId, true);
     } catch (err) {
-      setStatus("Ошибка", "err");
+      if (entry || isNetworkError(err)) {
+        showOfflineBanner(entry?.updatedAt || state.lastOfflineDataTs);
+      } else {
+        setStatus("Ошибка", "err");
+      }
       if (!entry) {
         document.getElementById("subjList").innerHTML = `<div class="card"><div class="muted-note" style="color:var(--danger);">${escapeHtml(err.message)}</div></div>`;
       }
@@ -1466,6 +1719,7 @@
     API.setCache(`term_${state.studies.studentId}_${termId}`, enriched);
     API.setCache("studies_snapshot", {
       studentName: state.studies.studentName,
+      studentGroup: state.studies.studentGroup || (hasMyGroup() ? state.myGroup.name : ""),
       specialityName: state.studies.specialityName,
       photoUrl: state.studies.photoUrl,
       studentId: state.studies.studentId,
@@ -1690,13 +1944,17 @@
       if (!force && !entry.expired) return;
     }
 
-    if (!navigator.onLine) return;
+    if (!navigator.onLine) {
+      showOfflineBanner(entry?.updatedAt || state.lastOfflineDataTs);
+      return;
+    }
 
     try {
       const { status, data } = await API.fetchZachetka(cookie);
       if (status === 401) return handleLogout();
       if (!data.ok || !Array.isArray(data.educationDetails)) throw new Error(data.error || "Ошибка зачётки");
-      if (data.studentGroup) {
+      hideOfflineBanner();
+      if (data.studentGroup && !state.studies.studentGroup) {
         syncMyGroupFromAccount(data.studentGroup);
       }
       state.zachetka = API.trimDeep({ studentName: data.studentName || "Студент СКФУ", educationDetails: data.educationDetails });
@@ -1708,6 +1966,9 @@
       renderProfile();
       enrichCoursesAttestationFromZachetka();
     } catch (err) {
+      if (state.zachetka || isNetworkError(err)) {
+        showOfflineBanner(entry?.updatedAt || state.lastOfflineDataTs);
+      }
       if (!state.zachetka) {
         document.getElementById("zachContent").innerHTML = `<div class="card"><div class="muted-note" style="color:var(--danger);">${escapeHtml(err.message)}</div></div>`;
       }
@@ -1845,8 +2106,9 @@
     const name = state.studies.studentName || state.zachetka?.studentName || "Студент СКФУ";
     document.getElementById("profName").textContent = name;
     document.getElementById("profSpec").textContent = state.studies.specialityName || "eCampus СКФУ";
-    document.getElementById("profGroupBadge").textContent = state.myGroup.name;
-    document.getElementById("profMyGroupText").textContent = state.myGroup.name;
+    const groupLabel = getMyGroupLabel();
+    document.getElementById("profGroupBadge").textContent = groupLabel;
+    document.getElementById("profMyGroupText").textContent = groupLabel;
     renderProfileSubGroupControls();
 
     const initials = name.split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "СК";
@@ -2206,6 +2468,15 @@
       showToast("Оформление сброшено");
     });
 
+    window.addEventListener("offline", () => {
+      showOfflineBanner(state.lastOfflineDataTs);
+    });
+    window.addEventListener("online", () => {
+      hideOfflineBanner();
+      setStatus("Обновление...", "busy");
+      refreshActiveTabInBackground();
+    });
+
     // PWA события
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
@@ -2253,6 +2524,9 @@
     bindEvents();
     registerServiceWorker();
     startLiveTicker();
+    if (!navigator.onLine) {
+      showOfflineBanner(0);
+    }
 
     const hashTab = location.hash.replace("#", "");
     if (state.isAuth) {

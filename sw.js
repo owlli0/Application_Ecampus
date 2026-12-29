@@ -1,4 +1,4 @@
-const CACHE_NAME = "ncfu-app-v8";
+const CACHE_NAME = "ncfu-pwa-v1";
 
 const CORE_ASSETS = [
   "./",
@@ -15,6 +15,7 @@ const OPTIONAL_ASSETS = [
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",
   "./icons/apple-touch-icon.png",
+  "./icons/favicon-32.png",
   "./icons/logo-header.png",
   "./icons/avatar-default.png"
 ];
@@ -56,6 +57,8 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
+  if (url.hostname === "morning-cloud-895b.balavensydbu.workers.dev") return;
+  if (url.pathname.startsWith("/auth/")) return;
   if (url.origin !== self.location.origin) return;
 
   if (req.mode === "navigate") {
